@@ -1274,12 +1274,10 @@ section('the prompt and the schema are the same list');
 
 section('a model nobody has looked up gets no schema');
 {
-  ok(LG.llm.schemaOK({ provider: 'openrouter', model: 'nobody/never-heard-of-it' }) === false,
+  ok(LG.llm.schemaOK({ model: 'nobody/never-heard-of-it' }) === false,
      'unknown reads as no');
-  ok(LG.llm.schemaOK({ provider: 'openrouter', model: 'deepseek/deepseek-v4.1-flash' }) === false,
+  ok(LG.llm.schemaOK({ model: 'deepseek/deepseek-v4.1-flash' }) === false,
      'and so does a real model that has not been probed in this session');
-  ok(LG.llm.schemaOK({ provider: 'logfare', model: 'logfare/auto' }) === false,
-     'Logfare has no catalogue to check, so it fails closed the same way');
 }
 
 /* The system prompt goes out cut where buildReply's core and stable half
@@ -1311,7 +1309,7 @@ async function promptCached() {
   LG.llm.audit = false;
   const msgs = [{ role: 'user', content: 'hello' }];
   const opts = { cachePrefixes: [built.core, built.stable], session: 'npc-' + n.id };
-  const model = { provider: 'openrouter', apiKey: 'k', model: 'deepseek/deepseek-v4.1-flash' };
+  const model = { apiKey: 'k', model: 'deepseek/deepseek-v4.1-flash' };
   try {
     await LG.llm.probe(model);
     await LG.llm.speak(model, built.text, msgs, null, opts);
@@ -1382,7 +1380,7 @@ async function promptCached() {
 
   /* No provider OpenRouter may use takes the schema after all: the call
      still goes through, without one, and the model stops getting one. */
-  const fussy = { provider: 'openrouter', apiKey: 'k', model: 'deepseek/deepseek-v4.1-flash',
+  const fussy = { apiKey: 'k', model: 'deepseek/deepseek-v4.1-flash',
                   helper: 'x/fussy' };
   const tries = [];
   sandbox.fetch = async (url, init) => {
@@ -1400,7 +1398,7 @@ async function promptCached() {
   let got;
   try {
     await LG.llm.probe(fussy);
-    ok(LG.llm.schemaOK({ provider: 'openrouter', model: 'x/fussy', fast: true }),
+    ok(LG.llm.schemaOK({ model: 'x/fussy', fast: true }),
        'a model whose providers take a schema reads as taking one');
     got = await LG.llm.gloss(fussy, 'Hm.', { langName: 'Japanese' });
   } finally {
@@ -1410,60 +1408,64 @@ async function promptCached() {
   ok(tries.length === 2 && tries[0].response_format && !tries[1].response_format,
      'turned away with a schema, the call is asked again without one');
   ok(got && got.translation === 'Hm.', 'and its answer comes back as usual');
-  ok(!LG.llm.schemaOK({ provider: 'openrouter', model: 'x/fussy', fast: true }),
+  ok(!LG.llm.schemaOK({ model: 'x/fussy', fast: true }),
      'and that model gets no schema from then on');
 }
 
-/* ---------------------------------------------------------- a key per provider
-   Anthropic was once a provider; a browser that last saved with it must
-   not carry that key or its Claude model ids over to OpenRouter. And
-   each remaining provider keeps its own key, so a detour through the
-   other one and back doesn't wipe what was typed. Run in a fresh
-   sandbox so the settings panel's saves can't disturb the main village. */
-async function keysPerProvider() {
-  section('an old Anthropic setup, and a key per provider');
-  const kept = {
-    'lg-settings': JSON.stringify({ provider: 'anthropic', apiKey: 'sk-ant-not-real',
-                                    model: 'claude-sonnet-5', helper: 'claude-haiku-4-5',
-                                    showTranslation: true, npcChatter: false,
-                                    voiceQuality: 'any', voiceSpeed: 'fast' })
+/* ---------------------------------------------------------- old providers
+   Anthropic and Logfare were once providers, each with its own stored
+   key; a browser that last saved with one must not carry that key or
+   its model ids over to OpenRouter, but keeps an OpenRouter key it had.
+   Run in fresh sandboxes so the settings panel's saves can't disturb
+   the main village. */
+async function oldProviders() {
+  section('settings saved under a provider that is gone');
+  const load = stored => {
+    const kept = { 'lg-settings': JSON.stringify(stored) };
+    const sb = makeSandbox(kept);
+    for (const f of files) {
+      vm.runInContext(fs.readFileSync(path.join(ROOT, f), 'utf8'), sb, { filename: f });
+    }
+    sb.LG.game.init();
+    sb.LG.actors.thoughts = false;
+    return { sb, kept, set: sb.LG.config.settings };
   };
-  const s3 = makeSandbox(kept);
-  for (const f of files) {
-    vm.runInContext(fs.readFileSync(path.join(ROOT, f), 'utf8'), s3, { filename: f });
-  }
-  s3.LG.game.init();
-  s3.LG.actors.thoughts = false;
-  const set = s3.LG.config.settings;
-  ok(set.provider === 'openrouter', 'a saved Anthropic setup comes back as OpenRouter');
-  ok(set.apiKey === '' && !set.keys.openrouter && !set.keys.logfare,
-     'without the Anthropic key, which OpenRouter was never meant to see');
-  ok(set.model === 'deepseek/deepseek-v4.1-flash' && set.helper === '', 'and on the default models');
-  ok(['showTranslation', 'npcChatter', 'voiceQuality', 'voiceSpeed'].every(k => !(k in set)),
+  const MAIN = LG.llm.MODELS[0].id;
+
+  let g = load({ provider: 'anthropic', apiKey: 'sk-ant-not-real',
+                 model: 'claude-sonnet-5', helper: 'claude-haiku-4-5',
+                 showTranslation: true, npcChatter: false,
+                 voiceQuality: 'any', voiceSpeed: 'fast' });
+  ok(g.set.apiKey === '', 'an Anthropic key is dropped, not sent to OpenRouter');
+  ok(g.set.model === MAIN && g.set.helper === '', 'and the models are the defaults');
+  ok(['provider', 'keys', 'showTranslation', 'npcChatter', 'voiceQuality', 'voiceSpeed'].every(k => !(k in g.set)),
      'and the settings that are no longer choices are dropped, not carried along');
 
-  const el = id => s3.document.getElementById(id);
-  const pick = prov => { el('setProvider').value = prov; el('setProvider').onchange(); };
-  s3.LG.llm.validate = async () => true;             // nothing is sent
-  s3.LG.settingsPanel.open(false);
-  pick('logfare');
-  el('setKey').value = 'lf-not-real';
-  pick('openrouter');
-  ok(el('setKey').value === '', 'switching provider shows that provider\u2019s key, not the one just typed');
-  el('setKey').value = 'or-not-real';
-  const seedBefore = s3.LG.village.plan.seed;
-  await el('setSave').onclick({ type: 'click' });    // a real click hands the handler its event
-  ok(s3.LG.village.plan.seed === seedBefore, 'and Save keeps the village you are in');
-  ok(set.provider === 'openrouter' && set.apiKey === 'or-not-real', 'saving uses the key for the provider picked');
-  const stored = JSON.parse(kept['lg-settings']).keys;
-  ok(stored.logfare === 'lf-not-real' && stored.openrouter === 'or-not-real',
-     'and keeps the other provider\u2019s key alongside it');
+  g = load({ provider: 'logfare', apiKey: 'lf-not-real', model: 'logfare/auto', helper: 'logfare/auto',
+             keys: { openrouter: '', logfare: 'lf-not-real' } });
+  ok(g.set.apiKey === '' && g.set.model === MAIN && g.set.helper === '', 'the same goes for Logfare');
 
-  s3.LG.settingsPanel.open(false);
-  pick('logfare');
-  ok(el('setKey').value === 'lf-not-real', 'so switching back to Logfare finds its key still there');
-  pick('openrouter');
-  ok(el('setKey').value === 'or-not-real', 'and the OpenRouter one is there too');
+  g = load({ provider: 'logfare', apiKey: 'lf-not-real', model: 'logfare/auto', helper: '',
+             keys: { openrouter: 'or-not-real', logfare: 'lf-not-real' } });
+  ok(g.set.apiKey === 'or-not-real' && g.set.model === MAIN,
+     'but an OpenRouter key stored alongside is picked up');
+
+  g = load({ provider: 'openrouter', apiKey: 'or-not-real', model: 'some/model', helper: 'some/helper',
+             keys: { openrouter: 'or-not-real', logfare: 'lf-not-real' } });
+  ok(g.set.apiKey === 'or-not-real' && g.set.model === 'some/model' && g.set.helper === 'some/helper',
+     'and an OpenRouter setup is left as it was');
+
+  const el = id => g.sb.document.getElementById(id);
+  g.sb.LG.llm.validate = async () => true;           // nothing is sent
+  g.sb.LG.settingsPanel.open(false);
+  ok(el('setKey').value === 'or-not-real', 'its key is in the settings panel');
+  el('setKey').value = 'or-new';
+  const seedBefore = g.sb.LG.village.plan.seed;
+  await el('setSave').onclick({ type: 'click' });    // a real click hands the handler its event
+  ok(g.sb.LG.village.plan.seed === seedBefore, 'and Save keeps the village you are in');
+  const stored = JSON.parse(g.kept['lg-settings']);
+  ok(g.set.apiKey === 'or-new' && stored.apiKey === 'or-new' && !('keys' in stored) && !('provider' in stored),
+     'saving stores the new key, and nothing of the old providers');
 }
 
 /* Under the log server, .env decides the models on every load: left
@@ -1472,7 +1474,7 @@ async function keysPerProvider() {
    log server's /env. */
 async function envDecidesTheModels() {
   section('under the log server, .env decides the models');
-  const MAIN = LG.llm.MODELS.openrouter[0].id, HELPER = LG.llm.HELPERS.openrouter[0].id;
+  const MAIN = LG.llm.MODELS[0].id, HELPER = LG.llm.HELPERS[0].id;
   async function load(stored, env) {
     const kept = { 'lg-settings': JSON.stringify(stored) };
     const sb = makeSandbox(kept);
@@ -1480,7 +1482,7 @@ async function envDecidesTheModels() {
     sb.fetch = async url => {
       if (url !== '/env') throw new Error('no network in the smoke test');
       return { ok: true, json: async () => Object.assign({
-        provider: '', openrouterKey: '', logfareKey: '', ttsKey: '',
+        openrouterKey: '', ttsKey: '',
         model: '', helper: '', lang: '', level: '' }, env) };
     };
     for (const f of files) {
@@ -1491,13 +1493,13 @@ async function envDecidesTheModels() {
     await new Promise(r => setTimeout(r, 0));          // /env has answered
     return { sb, set: sb.LG.config.settings, kept };
   }
-  const stale = { provider: 'openrouter', model: 'old/main', helper: 'old/helper' };
-  const keyed = Object.assign({ apiKey: 'or-stored', keys: { openrouter: 'or-stored' } }, stale);
+  const stale = { model: 'old/main', helper: 'old/helper' };
+  const keyed = Object.assign({ apiKey: 'or-stored' }, stale);
 
   let g = await load(keyed, { openrouterKey: 'or-env' });
   ok(g.set.model === MAIN && g.set.helper === '',
      'blank in .env, a browser that last used other models is back on the defaults');
-  ok(g.sb.LG.llm.helperModel(g.sb.LG.config.llm()) === HELPER, 'the helper being the provider’s default');
+  ok(g.sb.LG.llm.helperModel(g.sb.LG.config.llm()) === HELPER, 'the helper being the default one');
   ok(JSON.parse(g.kept['lg-settings']).model === MAIN, 'and that is what it now has stored');
 
   g = await load(keyed, { openrouterKey: 'or-env', model: 'env/main', helper: 'env/helper' });
@@ -1532,17 +1534,17 @@ function glossesClearWhenClicked() {
 }
 
 /* ---------------------------------------------------------- The decision model, always
-   On OpenRouter every movement decision goes to the decision model's decisions endpoint,
-   with nothing to switch on first; Logfare, which has no route to the decision model,
-   still asks the helper model. Its own sandbox, since villagersTalking
+   Every movement decision goes to the decision model's decisions endpoint,
+   with nothing to switch on first. Its own sandbox, since villagersTalking
    has already stubbed out LG.llm.intent in the main one. */
 async function decisionModelPicksThePlace() {
-  section('on OpenRouter, the decision model decides where a villager goes');
+  section('the decision model decides where a villager goes');
   const s4 = makeSandbox({});
   for (const f of files) {
     vm.runInContext(fs.readFileSync(path.join(ROOT, f), 'utf8'), s4, { filename: f });
   }
   const sent = [];
+  let answers = { go: { choice: 'the bakery' } };
   s4.fetch = async (url, init) => {
     // no body: OpenRouter's model list, looked up for its price cap
     if (!init || !init.body) return { ok: true, json: async () => ({ data: [] }) };
@@ -1550,7 +1552,7 @@ async function decisionModelPicksThePlace() {
     sent.push({ url: url, body: body });
     if (url.indexOf('/alpha/decisions') !== -1)
       return { ok: true, status: 200, json: async () => ({
-        model: body.model, answers: { go: { choice: 'the bakery' } } }) };
+        model: body.model, answers: answers }) };
     return { ok: true, status: 200, json: async () => ({
       choices: [{ message: { content: '{"go": "the bakery", "why": "hungry"}' },
                   finish_reason: 'stop' }] }) };
@@ -1560,23 +1562,16 @@ async function decisionModelPicksThePlace() {
                  places: [{ name: 'the bakery' }, { name: 'the village green' }] };
 
   const onOR = await s4.LG.llm.intent(
-    { provider: 'openrouter', apiKey: 'k', model: 'deepseek/deepseek-v4.1-flash' }, opts);
+    { apiKey: 'k', model: 'deepseek/deepseek-v4.1-flash' }, opts);
   const decided = sent.filter(r => r.url.indexOf('/alpha/decisions') !== -1);
   const chat = sent.filter(r => r.url.indexOf('/chat/completions') !== -1);
   ok(decided.length === 1 && decided[0].body.model === '~liquid/d1-ultra-latest' && chat.length === 0,
      'with no setting turned on, the call goes to the decision model and not the helper model');
   ok(!!onOR && onOR.go === 'the bakery' && !onOR.why, 'and comes back as a place, with no reason');
 
-  sent.length = 0;
-  const onLF = await s4.LG.llm.intent({ provider: 'logfare', apiKey: 'k', model: 'logfare/auto' }, opts);
-  ok(sent.length === 1 && sent[0].url.indexOf('logfare.ai') !== -1,
-     'on Logfare, which has no route to the decision model, the helper model is asked');
-  ok(!!onLF && onLF.go === 'the bakery' && onLF.why === 'hungry', 'and still says why');
-
   section('each call is logged as what it is for, and who it is about');
   const L = s4.LG.llm;
-  const or = { provider: 'openrouter', apiKey: 'k', model: 'deepseek/deepseek-v4.1-flash' };
-  const lf = { provider: 'logfare', apiKey: 'k', model: 'logfare/auto' };
+  const or = { apiKey: 'k', model: 'deepseek/deepseek-v4.1-flash' };
   const logged = async (what, run, kind, who) => {
     await run();
     const e = L.transcript[L.transcript.length - 1];
@@ -1585,12 +1580,17 @@ async function decisionModelPicksThePlace() {
   };
   const deal = { npcName: 'Mira', wants: 'a pie', gives: 'a shell' };
   const facts = [{ id: 'f0', text: 'Mira has a shell.' }];
-  for (const cfg of [or, lf]) {
-    const on = cfg === or ? ', by the decision model' : ', on Logfare';
-    await logged('a trade check' + on, () => L.confirmTrade(cfg, 'Da.', 'Yes.', deal), 'trade', 'Mira');
-    await logged('a fact check' + on, () => L.judge(cfg, 'Da.', 'Yes.', facts, { who: 'Mira' }), 'notebook', 'Mira');
-    await logged('a movement decision' + on, () => L.intent(cfg, opts), 'intent', 'Petra');
-  }
+  await logged('a trade check', () => L.confirmTrade(or, 'Da.', 'Yes.', deal), 'trade', 'Mira');
+  await logged('a fact check', () => L.judge(or, 'Da.', 'Yes.', facts, 'Mira'), 'notebook', 'Mira');
+  await logged('a movement decision', () => L.intent(or, opts), 'intent', 'Petra');
+
+  section('and what it answers is what counts');
+  answers = { deal: { choice: 'yes' }, f0: { choice: 'yes' }, f1: { choice: 'no' } };
+  ok(await L.confirmTrade(or, 'Da.', 'Yes.', deal) === true, 'a yes is a deal');
+  const told = await L.judge(or, 'Da.', 'Yes.', facts.concat({ id: 'f1', text: 'Mira has a hat.' }), 'Mira');
+  ok(told.join() === 'f0', 'and only the facts it says yes to are confirmed');
+  answers = { deal: { choice: 'no' } };
+  ok(await L.confirmTrade(or, 'Da.', 'Yes.', deal) === false, 'a no is not');
   await logged('a line to the traveller',
     () => L.speak(or, 'You are Mira.', [{ role: 'user', content: 'hi' }], null, { who: 'Mira' }), 'villager', 'Mira');
   await logged('a gloss', () => L.gloss(or, 'Da.', { who: 'Mira' }), 'gloss', 'Mira');
@@ -2218,7 +2218,7 @@ async function villagersTalking() {
   }
 
   await promptCached();
-  await keysPerProvider();
+  await oldProviders();
   await envDecidesTheModels();
   glossesClearWhenClicked();
   await decisionModelPicksThePlace();
@@ -2942,7 +2942,7 @@ async function mintedGoods() {
       choices: [{ message: { content: '{"thing": false}' }, finish_reason: 'stop' }] }) };
   };
   LG.llm.audit = false;
-  const model = { provider: 'openrouter', apiKey: 'k', model: 'deepseek/deepseek-v4.1-flash' };
+  const model = { apiKey: 'k', model: 'deepseek/deepseek-v4.1-flash' };
   try {
     await LG.llm.probe(model);
     await LG.llm.mintItem(model, { npcName: 'Ana', tag: 'x', known: ['bread: bread'], langName: 'Russian',

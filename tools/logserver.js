@@ -79,9 +79,7 @@ function settingsFromEnv() {
   const e = process.env;
   const pick = (...names) => { for (const n of names) if (e[n]) return e[n]; return ''; };
   return {
-    provider: pick('LG_PROVIDER', 'PROVIDER'),
     openrouterKey: pick('OPENROUTER_API_KEY'),
-    logfareKey: pick('LOGFARE_API_KEY'),
     ttsKey: pick('ELEVENLABS_API_KEY'),
     model: pick('LG_MODEL', 'MODEL'),
     helper: pick('LG_HELPER', 'HELPER'),
@@ -241,7 +239,7 @@ server.listen(PORT, '127.0.0.1', () => {
   console.log('village   http://localhost:' + PORT);
   console.log('log       ' + path.relative(process.cwd(), LOGFILE));
   const env = settingsFromEnv();
-  const have = ['openrouterKey','logfareKey', 'ttsKey']
+  const have = ['openrouterKey', 'ttsKey']
     .filter(k => env[k]).map(k => k.replace('Key', ''));
   console.log('env       ' + (ENV_LOADED ? ENV_LOADED + ' values from .env' : 'no .env'));
   console.log('keys      ' + (have.length ? have.join(', ')

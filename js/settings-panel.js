@@ -3,9 +3,8 @@
    way back to change language, difficulty, model or keys afterwards.
 
    It owns the gate (nothing in the village responds until a working key
-   has been given), checks a key before accepting it, keeps a half-typed
-   key per provider while the player flips between them, picks up keys
-   from the log server's .env, and casts voices once a voice key arrives.
+   has been given), checks a key before accepting it, picks up keys from
+   the log server's .env, and casts voices once a voice key arrives.
    The values themselves live in LG.config; this module is only how they
    get edited.
 
@@ -22,8 +21,6 @@ LG.settingsPanel = (function () {
   // `gated` blocks input until settings (incl. API key) are confirmed via the front-door panel.
   let gated = true, gateMode = false, lastValidated = '';
   let fromEnv = false;             // true if keys came from the log server's .env, not typed by the user
-  // The settings panel's unsaved key per provider, and which provider the key box is showing right now.
-  let draftKeys = {}, keyProvider = '';
 
   /* Wires the panel's own controls. `hooks.newVillage(seed, quiet)` rolls
      a fresh village, for when a change of settings calls for one. */
@@ -38,7 +35,6 @@ LG.settingsPanel = (function () {
     };
     // Not `= submitSettings`: the click event would arrive as a truthy forceNewVillage.
     document.getElementById('setSave').onclick = () => submitSettings(false);
-    document.getElementById('setProvider').onchange = () => { swapKeyField(); refreshPickers(); };
     document.getElementById('setModel').onchange = () => syncPicker('model');
     document.getElementById('setHelper').onchange = () => syncPicker('helper');
   }
@@ -82,17 +78,13 @@ LG.settingsPanel = (function () {
   function useEnv(env) {
     LG.consoleLog = /^true$/i.test(String(env.consoleLog || ''));
     const was = { lang: settings.lang, level: settings.level };
-    if (LG.llm.MODELS[env.provider]) settings.provider = env.provider;
-    if (env.openrouterKey) settings.keys.openrouter = env.openrouterKey;
-    if (env.logfareKey) settings.keys.logfare = env.logfareKey;
-    settings.apiKey = settings.keys[settings.provider] || '';
     let got = [];
-    if ({ openrouter: env.openrouterKey, logfare: env.logfareKey }[settings.provider]) got.push('the model key');
+    if (env.openrouterKey) { settings.apiKey = env.openrouterKey; got.push('the model key'); }
     if (env.ttsKey) { settings.ttsKey = env.ttsKey; settings.voices = true; got.push('a voice key'); }
     /* Under the log server .env decides the models: left blank they are the
        defaults, not whatever this browser last used. A blank helper is the
-       provider's default (LG.llm.helperModel). */
-    settings.model = env.model || LG.llm.MODELS[settings.provider][0].id;
+       default one (LG.llm.helperModel). */
+    settings.model = env.model || LG.llm.MODELS[0].id;
     settings.helper = env.helper || '';
     if (env.lang && LG.LANGUAGES[env.lang]) settings.lang = env.lang;
     if (env.level && LG.LEVELS[env.level]) settings.level = env.level;
@@ -123,28 +115,15 @@ LG.settingsPanel = (function () {
     log('\u00a4 Read ' + got.join(' and ') + ' from .env.');
   }
 
-  /* Tucks away whatever is in the key box under the provider it was
-     typed for, and shows the newly picked provider's key instead -- so
-     a Logfare key survives a detour through OpenRouter and back. */
-  function swapKeyField() {
-    const field = document.getElementById('setKey');
-    draftKeys[keyProvider] = field.value.trim();
-    keyProvider = document.getElementById('setProvider').value;
-    field.value = draftKeys[keyProvider] || '';
-  }
-
   async function submitSettings(forceNewVillage) {
     const btn = document.getElementById('setSave');
     const newBtn = document.getElementById('setNew');
     const err = document.getElementById('setError');
-    swapKeyField();                // files the key box under its provider; a no-op swap otherwise
     const next = {
       lang: document.getElementById('setLang').value,
       level: document.getElementById('setLevel').value,
       autorun: document.getElementById('setAutorun').checked,
-      provider: document.getElementById('setProvider').value,
       apiKey: document.getElementById('setKey').value.trim(),
-      keys: Object.assign({}, draftKeys),
       model: readPicker('model') || settings.model,
       helper: readPicker('helper'),
       voices: document.getElementById('setVoices').checked,
@@ -152,14 +131,14 @@ LG.settingsPanel = (function () {
     };
     err.textContent = '';
 
-    // Skip re-validating the key when the provider/key/model haven't changed.
-    const stamp = next.provider + '|' + next.apiKey + '|' + next.model;
+    // Skip re-validating the key when the key/model haven't changed.
+    const stamp = next.apiKey + '|' + next.model;
     if (stamp !== lastValidated) {
       btn.disabled = true;
       newBtn.disabled = true;
       btn.textContent = 'Checking your key…';
       try {
-        await LG.llm.validate({ provider: next.provider, apiKey: next.apiKey, model: next.model });
+        await LG.llm.validate({ apiKey: next.apiKey, model: next.model });
         lastValidated = stamp;
       } catch (e) {
         err.textContent = e.message;
@@ -176,7 +155,7 @@ LG.settingsPanel = (function () {
     const voiceChanged = next.voices !== settings.voices || next.ttsKey !== settings.ttsKey;
     Object.assign(settings, next);
     C.save();
-    // Structured-output support depends on the provider/model pair -- re-probe on any settings change.
+    // Structured-output support depends on the model -- re-probe on any settings change.
     LG.llm.probe(C.llm());
     document.getElementById('settings').classList.remove('open');
     btn.textContent = 'Save';
@@ -233,10 +212,7 @@ LG.settingsPanel = (function () {
     document.getElementById('setLang').value = settings.lang;
     document.getElementById('setLevel').value = settings.level;
     document.getElementById('setAutorun').checked = settings.autorun;
-    document.getElementById('setProvider').value = settings.provider;
-    draftKeys = Object.assign({}, settings.keys);
-    keyProvider = settings.provider;
-    document.getElementById('setKey').value = draftKeys[keyProvider] || '';
+    document.getElementById('setKey').value = settings.apiKey;
     // Shows where the key came from, so a pre-filled field isn't a mystery to the player.
     const note = document.getElementById('setKeyNote');
     if (note) {
@@ -269,13 +245,13 @@ LG.settingsPanel = (function () {
       ')' + (LG.save.onServer ? ' and in saves/village.json' : '') + '.';
   }
 
-  /* The model and helper pickers: the provider's offered models, plus
+  /* The model and helper pickers: the offered models, plus
      "Other", which reveals a box for any model id, so a model newer than
      the list can be used without editing the source. `role` is the
      setting each one fills in. */
   const PICKERS = {
-    model: { sel: 'setModel', custom: 'setModelCustom', list: () => LG.llm.MODELS },
-    helper: { sel: 'setHelper', custom: 'setHelperCustom', list: () => LG.llm.HELPERS }
+    model: { sel: 'setModel', custom: 'setModelCustom', list: LG.llm.MODELS },
+    helper: { sel: 'setHelper', custom: 'setHelperCustom', list: LG.llm.HELPERS }
   };
 
   function readPicker(role) {
@@ -285,18 +261,13 @@ LG.settingsPanel = (function () {
 
   function refreshPicker(role) {
     const p = PICKERS[role], current = settings[role];
-    const prov = document.getElementById('setProvider').value;
     const sel = document.getElementById(p.sel);
-    const list = p.list()[prov] || [];
-    // Logfare has exactly one model and always picks it — nothing to override.
-    const fixed = prov === 'logfare';
+    const list = p.list;
     sel.innerHTML = list.map(m => '<option value="' + m.id + '">' + m.label + '</option>').join('')
-      + (fixed ? '' : '<option value="other">Other — type an id below</option>');
-    sel.disabled = fixed;
+      + '<option value="other">Other — type an id below</option>';
     const known = list.some(m => m.id === current);
-    sel.value = fixed ? list[0].id
-              : current && !known ? 'other' : (current || (list[0] && list[0].id) || 'other');
-    document.getElementById(p.custom).value = fixed || known ? '' : current;
+    sel.value = current && !known ? 'other' : (current || list[0].id);
+    document.getElementById(p.custom).value = known ? '' : current;
     syncPicker(role);
   }
 
@@ -309,9 +280,6 @@ LG.settingsPanel = (function () {
   function refreshPickers() {
     refreshPicker('model');
     refreshPicker('helper');
-    document.getElementById('keyHint').textContent = document.getElementById('setProvider').value === 'logfare'
-      ? 'From logfare.ai/register — free and instant, no email needed.'
-      : 'From openrouter.ai/keys.';
   }
 
   return { init, start, open: openSettings, openTheDoor,

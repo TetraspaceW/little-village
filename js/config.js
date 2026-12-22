@@ -17,10 +17,7 @@ LG.config = (function () {
 
   const settings = {
     lang: 'ru', level: 'beginner', autorun: false,
-    provider: 'openrouter', apiKey: '', model: 'deepseek/deepseek-v4.1-flash', helper: '',
-    /* One key per provider, so switching provider and back doesn't lose
-       the other one. `apiKey` is always the current provider's entry. */
-    keys: { openrouter: '', logfare: '' },
+    apiKey: '', model: 'deepseek/deepseek-v4.1-flash', helper: '',
     voices: false, ttsKey: ''
   };
 
@@ -29,24 +26,23 @@ LG.config = (function () {
       const raw = localStorage.getItem(KEY);
       if (raw) Object.assign(settings, JSON.parse(raw));
     } catch (e) { /* ignore */ }
-    /* The Anthropic provider is gone. A save still pointing at it holds
-       an Anthropic key and Claude model ids, neither of which means
-       anything to OpenRouter -- drop them rather than send that key
-       somewhere it was never meant for. */
-    if (!LG.llm.MODELS[settings.provider]) {
-      settings.provider = 'openrouter';
+    /* OpenRouter used to be one provider of several, each with its own key
+       in `keys`. Settings saved on another one (Anthropic, Logfare) hold a
+       key and model ids that mean nothing to OpenRouter -- keep only the
+       OpenRouter key, if there was one, rather than send it the other. */
+    const old = settings.provider || 'openrouter';
+    if (old !== 'openrouter') {
       settings.apiKey = '';
-      settings.model = LG.llm.MODELS.openrouter[0].id;
+      settings.model = LG.llm.MODELS[0].id;
       settings.helper = '';
     }
-    // Keys used to be one field shared by every provider; file an old one under the provider it was saved with.
-    settings.keys = Object.assign({ openrouter: '', logfare: '' }, settings.keys);
-    if (settings.apiKey && !settings.keys[settings.provider]) settings.keys[settings.provider] = settings.apiKey;
-    settings.apiKey = settings.keys[settings.provider] || '';
+    settings.apiKey = (settings.keys && settings.keys.openrouter) || settings.apiKey;
+    delete settings.provider;
+    delete settings.keys;
     /* Settings that are no longer choices: villagers always gossip,
        translations always start blurred, voices are always cast from the
        curated library at a pace set by difficulty, and the decision model
-       is always used on OpenRouter (the last two keys are from an older version). Dropped from an older browser's stored settings. */
+       is always used (the last two keys are from an older version). Dropped from an older browser's stored settings. */
     ['npcChatter', 'showTranslation', 'voiceQuality', 'voiceSpeed', 'jevMovement', 'jevValidation']
       .forEach(k => { delete settings[k]; });
   }
@@ -57,8 +53,8 @@ LG.config = (function () {
 
   /* What LG.llm's calls take. */
   function llm() {
-    return { provider: settings.provider, apiKey: settings.apiKey.trim(),
-             model: settings.model, helper: settings.helper };
+    return { apiKey: settings.apiKey.trim(), model: settings.model,
+             helper: settings.helper };
   }
 
   // What LG.tts takes. Talking speed follows difficulty.

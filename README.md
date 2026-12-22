@@ -7,15 +7,14 @@ way through a chain of favours and trades.
 Villagers are played by a language model: they remember what you tell them and
 pass it on to each other.
 
-**Requires an API key** from [OpenRouter](https://openrouter.ai/keys) (recommended)
-or [Logfare](https://logfare.ai) (free).
+**Requires an API key** from [OpenRouter](https://openrouter.ai/keys).
 
 <!-- TODO: screenshot or GIF here -->
 
 ## Quick start
 
 ```sh
-cp .env.example .env         # add your API key(s)
+cp .env.example .env         # add your API key
 node tools/logserver.js      # open http://localhost:8787
 ```
 
@@ -147,13 +146,10 @@ Opening `index.html` directly (`file://`) will also suffice to run the game loca
 
 ## Connecting a model (⚙ button)
 
-| Provider | What you need |
-|---|---|
-| **OpenRouter** | A key from [openrouter.ai/keys](https://openrouter.ai/keys). |
-| **Logfare** | A free key from [logfare.ai/register](https://logfare.ai/register) — no email, instant. Always routes through `logfare/auto`, which picks the best available model itself and falls through to another on failure; there is no model to choose. |
+You need a key from [openrouter.ai/keys](https://openrouter.ai/keys).
 
 The key is validated with a small request at connect time, and stored in
-`localStorage` — sent only to the provider you picked, readable by anything
+`localStorage` — sent only to OpenRouter, readable by anything
 else with access to your browser profile. Rotate it if that's a concern. The
 `.env` route above only saves you pasting it; the key still ends up
 client-side either way.
@@ -164,40 +160,31 @@ client-side either way.
   you.
 - **Helper model** — smaller/cheaper, runs everything else: deciding what two
   villagers took away from a conversation, filling in missing furigana,
-  deciding whether a villager posts a noticeboard notice. On Logfare, which
-  has no decision model (see below), it also confirms which facts a villager actually
-  revealed, confirms trades, and chooses where each villager goes.
+  deciding whether a villager posts a noticeboard notice.
 
-On OpenRouter both the main model and the helper are DeepSeek V4.1 Flash
+Both the main model and the helper are DeepSeek V4.1 Flash
 (`deepseek/deepseek-v4.1-flash`); any other OpenRouter model ID can be typed
 into the **Other** field for either. Typing `openrouter/auto` lets OpenRouter pick the
 underlying model per request, sent at `reasoning.effort: "high"` for the main
-model and `"medium"` for the helper. Both models are `logfare/auto` on
-Logfare — there is nothing to pick.
-
-Each provider's key is kept separately, so switching provider and back
-doesn't lose the other one.
+model and `"medium"` for the helper.
 
 Use a fast, non-reasoning model for the helper if you can — see below.
 
 ### The decision model, for what has a fixed set of answers
 
-On OpenRouter, three of the helper model's jobs go to [Liquid AI's d1-ultra](https://openrouter.ai/~liquid/d1-ultra-latest)
-instead, automatically — there's no setting for it, and no way to turn it off short of
-switching to Logfare. The decision model doesn't generate text — given a fixed set of typed questions, it
+Three jobs go to [Liquid AI's d1-ultra](https://openrouter.ai/~liquid/d1-ultra-latest)
+instead of the helper — there's no setting for it. The decision model doesn't generate text — given a fixed set of typed questions, it
 answers each with one of a named list of options and a probability, for $0.042 per
 million input tokens and nothing charged for the answer, which is exactly the shape of
 these three jobs: did this happen, yes or no, or which of these places should a villager
 be.
 
-**Where a villager goes next.** What the decision model can't do is say why: the helper model's version
-of this decision comes back with a line of reasoning, logged to the console; the decision model's
-doesn't, because there's no text to write one in.
+**Where a villager goes next.** What the decision model can't do is say why, because
+there's no text to write a reason in.
 
 **Whether a trade actually completed**, and **whether a line actually stated a fact
-outright** — both a yes/no choice rather than a written answer. The helper model's
-version of the fact check writes a note in the player's language when it confirms one;
-The decision model can't, so a fact it confirms is recorded under the line as spoken instead.
+outright** — both a yes/no choice rather than a written answer. A
+confirmed fact is recorded in the notebook under the line as spoken.
 
 ### Cost
 
@@ -220,7 +207,7 @@ doesn't help here — helper prompts run a few hundred tokens, below the usual
 minimum cacheable prefix, and differ per villager per call.)
 
 Actual cost scales with how busy the village is (560–1,880 calls/hour across
-logged sessions) and with the day-length setting. On OpenRouter, `usage.cost`
+logged sessions) and with the day-length setting. `usage.cost`
 comes back on every call and is already in your session log, so:
 
 ```sh
@@ -232,7 +219,7 @@ gives you the real figure for a real session.
 ### Structured output
 
 Where the model supports it, replies are constrained with a JSON Schema
-(`response_format` on OpenRouter) rather than just requested in the prompt:
+(`response_format`) rather than just requested in the prompt:
 the villager's reply to you, and the helper's conversation lines, recall,
 belief revisions, glosses and notices. Each field in a schema carries the same
 description the prompt gives it. Support is checked per model when the key

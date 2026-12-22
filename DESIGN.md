@@ -35,7 +35,7 @@ the game made of it, or in a prompt sentence that did something other than what 
 - A model picks each villager's destination from a named list of places. It sees their
   goal, what they know, their recent memories, the hour and weather, where they are, and
   **who they've seen and where**, so "go find Sanna" is expressible. The decision goes to
-  the decision model on OpenRouter and to the helper model on Logfare (see below).
+  the decision model (see below).
 - It's asked only when something changes (arrival, hour, weather, new information), with
   a cooldown (`DECIDE_COOL` in `js/game.js`). If there's no key or the call fails, it
   falls back to the old probability table (`PHASE_TABLE` in `js/npc.js`), so the village
@@ -60,7 +60,7 @@ the game made of it, or in a prompt sentence that did something other than what 
   in `placesFor`). Left to the name, "the mine" could be a tunnel, and a home that is a
   patch of street was called "your own place" and read as a house.
 
-## The decision model: fixed-choice questions (OpenRouter only)
+## The decision model: fixed-choice questions
 
 The decision model is Liquid AI's d1-ultra (`~liquid/d1-ultra-latest`, which OpenRouter
 redirects to the newest d1-ultra; `DECISION_MODEL` in `js/llm.js`). It takes `{state, questions}` and returns one named
@@ -68,16 +68,14 @@ option per question, with a probability. It's billed on input tokens only. It us
 OpenRouter's decisions endpoint (`decisionPost`/`askDecisionModel` in `js/llm.js`), not
 `/chat/completions`, so it can't be offered as a main or helper model.
 
-- It handles three jobs: where a villager goes (`intent` → `decideByDecisionModel`), whether a
-  trade completed (`confirmTrade` → `confirmTradeByDecisionModel`), and which self-reported facts
-  a line actually stated (`judge` → `judgeByDecisionModel`). All three are fixed questions with a
+- It handles three jobs: where a villager goes (`intent`), whether a
+  trade completed (`confirmTrade`), and which self-reported facts
+  a line actually stated (`judge`). All three are fixed questions with a
   fixed set of answers.
-- It's used automatically whenever `provider === "openrouter"` and a key is present.
-  There's deliberately no setting. Opt-in toggles meant almost nobody used it. Each
-  function checks the provider itself, and Logfare gets the helper-model version.
+- There's deliberately no setting. Opt-in toggles meant almost nobody used it.
 - Tradeoffs accepted: The decision model returns no text. Movement loses its "why" (the console prints
-  only the destination), and confirmed facts get no player-language note.
-  `verifyRevealed` already falls back to the line as spoken when a note is missing.
+  only the destination), and confirmed facts get no paraphrased note:
+  `verifyRevealed` records the line as spoken.
 - `judge` sends one question per candidate fact in a single request.
 
 ## Villager-to-villager conversation
@@ -203,8 +201,7 @@ OpenRouter's decisions endpoint (`decisionPost`/`askDecisionModel` in `js/llm.js
 - The biggest cost lever is a non-reasoning helper: ~59 output tokens per call against
   ~1,863 for a reasoning model, on the same yes/no questions. Its tasks don't benefit
   from reasoning anyway.
-- The console narrates each villager in their own colour: decisions (with the reason on
-  Logfare), arrivals, what they learned and from whom, and off-screen conversations.
+- The console narrates each villager in their own colour: decisions, arrivals, what they learned and from whom, and off-screen conversations.
 
 ## Trade and the till
 
@@ -242,7 +239,7 @@ Each of these was a bug first:
 - **Errand items can't be sold for coins.** Villagers decline this themselves. Otherwise
   selling a chain item was a silent dead end. Trading is unaffected.
 - **A gesture is not a bargain.** Offering an item completes a trade only if the villager
-  agrees. If the reply agrees but doesn't flag it, the helper model or the decision model confirms.
+  agrees. If the reply agrees but doesn't flag it, the decision model confirms.
   Interest, questions, and "later" all count as no.
 
 ## Finished exchanges
@@ -285,7 +282,7 @@ Each of these was a bug first:
 ## The notebook
 
 - **Nominate, then verify.** A villager's reply nominates fact tags in `revealed`. The
-  helper model or the decision model checks them against the spoken line (`verifyRevealed`), after the
+  decision model checks them against the spoken line (`verifyRevealed`), after the
   reply is on screen, and fails closed. Self-reports alone flag facts the villager
   merely used a word from.
 - **Whether a lead is spent is derived, never stored.** One predicate reads two one-way

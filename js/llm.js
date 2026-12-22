@@ -1,15 +1,8 @@
-/* llm.js — LLM provider abstraction for OpenRouter and Logfare, called
-   directly from the browser. */
+/* llm.js — every LLM call the game makes, sent to OpenRouter directly
+   from the browser. */
 window.LG = window.LG || {};
 
 LG.llm = (function () {
-  /* Logfare exposes only one selectable model: "logfare/auto" routes to
-     whichever underlying model it currently rates best, falling back
-     through its chain on failure. Since there's nothing else to choose,
-     it's the only entry in the model lists below, and the send path
-     hardcodes it rather than trusting cfg.model. */
-  const LOGFARE_MODEL = "logfare/auto";
-
   /* OpenRouter's "auto" router picks the underlying model per-request
      rather than a fixed model being named; how much that underlying
      model reasons is set separately via `reasoning.effort` in
@@ -28,42 +21,29 @@ LG.llm = (function () {
      MODELS/HELPERS below and can't be typed into the "Other" box --
      picking it as a chat or helper model would leave dialogue with a
      model that cannot write dialogue. It gets its own request path
-     (decisionPost/askDecisionModel, below), reachable only over OpenRouter --
-     there's no Logfare equivalent -- and used automatically whenever it
-     is: movement decisions, and the bookkeeping checks (a trade
-     completing, a fact actually stated) the helper model otherwise makes
-     (see DESIGN.md). No setting turns it off. */
+     (decisionPost/askDecisionModel, below), and makes every movement
+     decision and the bookkeeping checks (a trade completing, a fact
+     actually stated) -- see DESIGN.md. No setting turns it off. */
   const DECISION_MODEL = "~liquid/d1-ultra-latest";
   const DECISIONS_URL = "https://openrouter.ai/api/alpha/decisions";
 
-  /* One offered model per role on OpenRouter; anything else goes in the
+  /* One offered model per role; anything else goes in the
      settings panel's "Other" box. */
-  const MODELS = {
-    openrouter: [
-      { id: "deepseek/deepseek-v4.1-flash", label: "DeepSeek V4.1 Flash" },
-    ],
-    logfare: [{ id: LOGFARE_MODEL, label: "Auto" }],
-  };
+  const MODELS = [{ id: "deepseek/deepseek-v4.1-flash", label: "DeepSeek V4.1 Flash" }];
 
   /* Small/cheap helper model list, used for bookkeeping tasks the
-     in-character model handles poorly: notebook fact-checking, furigana
-     repair, confirming a trade completed. Any cheap, literal model works. */
-  const HELPERS = {
-    openrouter: [{ id: "deepseek/deepseek-v4.1-flash", label: "DeepSeek V4.1 Flash" }],
-    logfare: [{ id: LOGFARE_MODEL, label: "Auto" }],
-  };
-  /* Resolves the helper model: explicit user choice, else the first of
-     the provider's HELPERS, else falls back to the main villager model. */
+     in-character model handles poorly: furigana repair, missing glosses,
+     what a villager takes away from a chat. Any cheap, literal model works. */
+  const HELPERS = [{ id: "deepseek/deepseek-v4.1-flash", label: "DeepSeek V4.1 Flash" }];
+  /* Resolves the helper model: explicit user choice, else the first of HELPERS. */
   function helperModel(cfg) {
-    const list = HELPERS[cfg && cfg.provider];
-    return (cfg && cfg.helper) || (list && list[0].id) || (cfg && cfg.model);
+    return (cfg && cfg.helper) || HELPERS[0].id;
   }
 
-  /* What every bookkeeping call runs under: the same provider and key,
-     the helper model, and `fast` for send's cheaper reasoning settings. */
+  /* What every bookkeeping call runs under: the same key, the
+     helper model, and `fast` for send's cheaper reasoning settings. */
   function helperConfig(cfg) {
     return {
-      provider: cfg.provider,
       apiKey: cfg.apiKey,
       model: helperModel(cfg),
       fast: true,
@@ -72,7 +52,7 @@ LG.llm = (function () {
 
   /* Wraps transport/HTTP failures into player-readable error messages. The
      most common failure is opening the page via file://, which sends
-     `Origin: null` and fails the provider's CORS check. */
+     `Origin: null` and fails the API's CORS check. */
   async function post(url, headers, body) {
     let res;
     try {
@@ -99,7 +79,7 @@ LG.llm = (function () {
         new Error(
           'The model "' +
             (body.model || "?") +
-            '" was not found on this provider, ' +
+            '" was not found on OpenRouter, ' +
             "or your key has no access to it.",
         ),
         404,
@@ -172,52 +152,25 @@ LG.llm = (function () {
   const APP_URL = "https://github.com/TetraspaceW/little-village";
   const APP_TITLE = "Little Village (Beta)";
 
-  /* Both providers speak OpenAI-shaped chat completions, so a request
-     differs only in where it goes, OpenRouter's attribution headers, and
-     the OpenRouter-only extras send adds. Logfare has exactly one model
-     and always gets it, regardless of any leftover custom model value in
-     cfg. */
-  function modelFor(cfg) {
-    return cfg.provider === "logfare" ? LOGFARE_MODEL : cfg.model;
-  }
-
-  async function chatPost(cfg, body) {
-    const logfare = cfg.provider === "logfare";
-    const headers = {
-      "content-type": "application/json",
-      authorization: "Bearer " + cfg.apiKey,
-    };
-    if (!logfare) {
-      headers["HTTP-Referer"] = APP_URL;
-      headers["X-Title"] = APP_TITLE;
-    }
-    const data = await post(
-      logfare
-        ? "https://logfare.ai/v1/chat/completions"
-        : "https://openrouter.ai/api/v1/chat/completions",
-      headers,
-      body,
-    );
-    if (data.error)
-      throw new Error(
-        data.error.message || (logfare ? "Logfare" : "OpenRouter") + " error",
-      );
-    return data;
-  }
-
-  /* The decisions endpoint, not chat completions -- see DECISION_MODEL
-     above. OpenRouter-only: there's no Logfare equivalent, and
-     decideByDecisionModel checks the provider before ever calling this. */
-  async function decisionPost(cfg, body) {
+  async function orPost(cfg, url, body) {
     const headers = {
       "content-type": "application/json",
       authorization: "Bearer " + cfg.apiKey,
       "HTTP-Referer": APP_URL,
       "X-Title": APP_TITLE,
     };
-    const data = await post(DECISIONS_URL, headers, body);
+    const data = await post(url, headers, body);
     if (data.error) throw new Error(data.error.message || "OpenRouter error");
     return data;
+  }
+
+  function chatPost(cfg, body) {
+    return orPost(cfg, "https://openrouter.ai/api/v1/chat/completions", body);
+  }
+
+  // The decisions endpoint, not chat completions -- see DECISION_MODEL above.
+  function decisionPost(cfg, body) {
+    return orPost(cfg, DECISIONS_URL, body);
   }
 
   /* ------------------------------------------------------- can it take a schema
@@ -240,7 +193,7 @@ LG.llm = (function () {
      accepted, and failure is treated as "no" — a failed/unknown lookup
      falls back to prompt-only JSON with repair, same as before this
      existed. */
-  /* 'provider:model' -> false, true, or a list of prices. A list holds
+  /* model id -> false, true, or a list of prices. A list holds
      one entry per OpenRouter provider of that model that takes a schema,
      as {prompt, completion} in $/M tokens, so schemaOK can tell whether
      one of them is also under the price cap a request will carry -- a
@@ -258,13 +211,9 @@ LG.llm = (function () {
     return res.json();
   }
 
-  function schemaKey(cfg, model) {
-    return cfg.provider + ":" + model;
-  }
-
   /* Synchronous check so the send path never blocks on it. Unresolved/unknown reads as false. */
   function schemaOK(cfg, model) {
-    const v = SCHEMA_OK[schemaKey(cfg, model || cfg.model)];
+    const v = SCHEMA_OK[model || cfg.model];
     if (v === true) return true;
     if (!Array.isArray(v) || !v.length) return false;
     // the same cap send will attach; none resolved means none is sent
@@ -274,13 +223,9 @@ LG.llm = (function () {
     return v.some((p) => under(p.prompt, cap.prompt) && under(p.completion, cap.completion));
   }
 
-  async function probeOne(cfg, model) {
-    const key = schemaKey(cfg, model);
-    if (key in SCHEMA_OK) return SCHEMA_OK[key];
-    SCHEMA_OK[key] = false; // cached as false unless the lookup below proves otherwise
-    // Logfare picks its own backing model, so there's no catalogue to
-    // query -- fails closed the same as any other unresolvable lookup.
-    if (cfg.provider !== "openrouter") return false;
+  async function probeOne(model) {
+    if (model in SCHEMA_OK) return SCHEMA_OK[model];
+    SCHEMA_OK[model] = false; // cached as false unless the lookup below proves otherwise
     const takes = (x) =>
       (x.supported_parameters || []).indexOf("structured_outputs") !== -1;
     try {
@@ -289,14 +234,14 @@ LG.llm = (function () {
         "https://openrouter.ai/api/v1/models/" + model + "/endpoints",
       );
       const eps = (d.data && d.data.endpoints) || [];
-      SCHEMA_OK[key] = eps
+      SCHEMA_OK[model] = eps
         .filter(takes)
         .map((e) => ({
           prompt: Number((e.pricing || {}).prompt) * 1e6,
           completion: Number((e.pricing || {}).completion) * 1e6,
         }))
         .filter((p) => isFinite(p.prompt) && isFinite(p.completion));
-      return SCHEMA_OK[key];
+      return SCHEMA_OK[model];
     } catch (e) {
       /* no per-provider listing (a router like openrouter/auto has none);
          fall back to the model list's flag below */
@@ -305,24 +250,24 @@ LG.llm = (function () {
       if (!orModels) orModels = getJSON("https://openrouter.ai/api/v1/models");
       const d = await orModels;
       const m = (d.data || []).find((x) => x.id === model);
-      SCHEMA_OK[key] = !!m && takes(m);
+      SCHEMA_OK[model] = !!m && takes(m);
     } catch (e) {
       orModels = null; // don't cache a failed fetch -- allow retrying later
     }
-    return SCHEMA_OK[key];
+    return SCHEMA_OK[model];
   }
 
   /* Probes both the main and helper model once, up front. Never throws —
      an unresolved probe is a valid, handled state (see schemaOK). */
   async function probe(cfg) {
-    if (!cfg || !cfg.provider) return;
+    if (!cfg) return;
     try {
       await Promise.all([
-        probeOne(cfg, cfg.model),
-        probeOne(cfg, helperModel(cfg)),
+        probeOne(cfg.model),
+        probeOne(helperModel(cfg)),
         // resolved now so schemaOK can compare against them from the first call
-        cfg.provider === "openrouter" ? maxPriceFor("big") : null,
-        cfg.provider === "openrouter" ? maxPriceFor("fast") : null,
+        maxPriceFor("big"),
+        maxPriceFor("fast"),
       ]);
     } catch (e) {
       /* fails closed on its own */
@@ -413,13 +358,13 @@ LG.llm = (function () {
       kind: (tag && tag.kind) || "call",
       who: (tag && tag.who) || "",
       // What actually answered, not what was asked for -- for the "auto"
-      // routers (OpenRouter, Logfare) those differ every call, and
+      // router those differ every call, and
       // cfg.model would otherwise just log "openrouter/auto" forever.
       // Falls back to cfg.model when there's no response to read it from
       // (a thrown error) or the provider didn't say (shouldn't happen).
       model: (res && res.model) || cfg.model,
       requestedModel: cfg.model,
-      provider: cfg.provider,
+      provider: "openrouter",   // the only one; older logs name others
       ms: Math.round(ms),
       system: system,
       messages: messages,
@@ -543,7 +488,7 @@ LG.llm = (function () {
        again without one, which falls back to prompt-only JSON. */
     return run(s).catch((e) => {
       if (e.status !== 404 && e.status !== 400) throw e;
-      SCHEMA_OK[schemaKey(cfg, cfg.model)] = false;
+      SCHEMA_OK[cfg.model] = false;
       return run(null);
     });
   }
@@ -575,8 +520,8 @@ LG.llm = (function () {
       .join("\n\n");
   }
 
-  /* Cap on reasoning tokens for helper-model calls (intent decisions,
-     claim checks, trade confirmations) — small, simple judgments that
+  /* Cap on reasoning tokens for helper-model calls (glosses, furigana,
+     recall, chatter) — small, simple jobs that
      don't need extended thinking, but a reasoning model given no cap will
      burn tokens on them anyway. These prompts run ~480-490 tokens
      (session log median/mean), so this cap is roughly a third of that.
@@ -589,42 +534,37 @@ LG.llm = (function () {
   async function send(cfg, system, messages, schema, opts) {
     const o = opts || {};
     const body = {
-      model: modelFor(cfg),
+      model: cfg.model,
       messages: [{ role: "system", content: system }].concat(messages),
     };
-    /* Everything in this block is OpenRouter's alone. Logfare's API
-       documents none of it, so Logfare gets the bare request. */
-    if (cfg.provider !== "logfare") {
-      /* Split at the cache breakpoints (see systemParts). OpenRouter
-         passes the breakpoint on to backends that need one (Claude),
-         translates it for those that take a different marker, and the
-         ones that cache any repeated prefix on their own just see text. */
-      body.messages[0].content = systemParts(system, o.cachePrefixes) || system;
-      /* OpenRouter can serve one model from several providers, each with
-         its own cache, so a turn routed somewhere new starts cold. A
-         session id asks it to keep this conversation on one provider --
-         best effort, and it lapses after 10 minutes idle. */
-      if (o.session) body.session_id = o.session;
-      /* The "auto" router has no fixed reasoning budget to cap via
-         max_tokens -- `effort` is the parameter it actually respects -- so
-         it gets "high" for the main villager-facing model and "medium" for
-         helper/bookkeeping calls (still identified via cfg.fast), instead
-         of the max_tokens cap used below for non-auto models. */
-      if (cfg.model === AUTO_MODEL) body.reasoning = { effort: cfg.fast ? "medium" : "high" };
-      else if (cfg.fast) body.reasoning = { max_tokens: FAST_REASONING_TOKENS };
-      /* Nitro routing with a price cap -- see the comment on maxPriceFor
-         above. If no cap could be resolved (lookup failed, or the
-         reference model isn't in OpenRouter's list), no `sort` is sent
-         either -- falls back to OpenRouter's normal price-aware default
-         rather than optimizing for throughput with no price ceiling. */
-      const price = await maxPriceFor(cfg.fast ? "fast" : "big");
-      if (price) body.provider = { sort: "throughput", max_price: price };
-    }
+    /* Split at the cache breakpoints (see systemParts). OpenRouter
+       passes the breakpoint on to backends that need one (Claude),
+       translates it for those that take a different marker, and the
+       ones that cache any repeated prefix on their own just see text. */
+    body.messages[0].content = systemParts(system, o.cachePrefixes) || system;
+    /* OpenRouter can serve one model from several providers, each with
+       its own cache, so a turn routed somewhere new starts cold. A
+       session id asks it to keep this conversation on one provider --
+       best effort, and it lapses after 10 minutes idle. */
+    if (o.session) body.session_id = o.session;
+    /* The "auto" router has no fixed reasoning budget to cap via
+       max_tokens -- `effort` is the parameter it actually respects -- so
+       it gets "high" for the main villager-facing model and "medium" for
+       helper/bookkeeping calls (still identified via cfg.fast), instead
+       of the max_tokens cap used below for non-auto models. */
+    if (cfg.model === AUTO_MODEL) body.reasoning = { effort: cfg.fast ? "medium" : "high" };
+    else if (cfg.fast) body.reasoning = { max_tokens: FAST_REASONING_TOKENS };
+    /* Nitro routing with a price cap -- see the comment on maxPriceFor
+       above. If no cap could be resolved (lookup failed, or the
+       reference model isn't in OpenRouter's list), no `sort` is sent
+       either -- falls back to OpenRouter's normal price-aware default
+       rather than optimizing for throughput with no price ceiling. */
+    const price = await maxPriceFor(cfg.fast ? "fast" : "big");
+    if (price) body.provider = { sort: "throughput", max_price: price };
     if (schema) {
       /* The model list's structured_outputs flag means some provider of
          the model takes a schema, not every one -- without this,
-         OpenRouter can route to one that silently drops it. Logfare
-         never gets a schema (schemaOK), so this is OpenRouter's alone. */
+         OpenRouter can route to one that silently drops it. */
       body.provider = Object.assign({}, body.provider, { require_parameters: true });
       body.response_format = {
         type: "json_schema",
@@ -651,7 +591,7 @@ LG.llm = (function () {
       usage: data.usage || null,
       stop: choice.finish_reason || null,
       schema: !!schema,
-      // What actually served the request -- the "auto" routers pick this
+      // What actually served the request -- the "auto" router picks this
       // per call, so it's the only way to tell which model answered.
       model: data.model || null,
     };
@@ -662,7 +602,7 @@ LG.llm = (function () {
   async function validate(cfg) {
     if (!cfg.apiKey) throw new Error("Please paste an API key.");
     await chatPost(cfg, {
-      model: modelFor(cfg),
+      model: cfg.model,
       max_tokens: 8,
       messages: [
         { role: "system", content: "Reply with one word." },
@@ -670,147 +610,6 @@ LG.llm = (function () {
       ],
     });
     return true;
-  }
-
-  /* Checks whether the villager's line actually stated each candidate
-     fact. The in-character model's own self-reported "revealed" list is
-     unreliable — it flags facts it merely mentioned or alluded to, not
-     just ones it stated outright. This asks a separate model with no
-     character to play and nothing else to track. Fails closed: nothing
-     unconfirmed gets recorded. */
-  async function judge(cfg, said, translation, candidates, opts) {
-    if (!candidates.length) return [];
-    /* The decision model whenever it's reachable, same as intent() and confirmTrade()
-       below -- see DESIGN.md. */
-    if (cfg.provider === "openrouter" && cfg.apiKey) {
-      return judgeByDecisionModel(cfg, said, translation, candidates, opts && opts.who);
-    }
-    const lang = (opts && opts.langName) || "the speaker\u2019s language";
-    const lines = [
-      "You are checking one line of dialogue against a list of statements.",
-      "",
-      "The speaker said: " + JSON.stringify(said),
-      translation ? "In English, that is: " + JSON.stringify(translation) : "",
-      "",
-      "For each statement below, decide whether that line ACTUALLY TOLD the listener that thing,",
-      "plainly enough that the listener could act on it.",
-      "",
-      "It does NOT count if the speaker merely used the word, explained what the word means,",
-      "mentioned the object in passing, asked about it, or hinted at it. The statement has to",
-      "have been asserted. When in doubt, leave it out.",
-      "",
-      "Statements:",
-    ].concat(candidates.map((c) => "[" + c.id + "] " + c.text));
-    lines.push("");
-    lines.push(
-      "Reply with only a JSON array. For each statement that WAS genuinely told, add an object:",
-    );
-    lines.push('  "tag"  - the statement tag');
-    lines.push(
-      '  "note" - how the listener would jot that down in ' +
-        lang +
-        ", in one short line.",
-    );
-    lines.push(
-      "           Use the words the speaker actually used. Write it in " +
-        lang +
-        ", not in English.",
-    );
-    if (opts && opts.furigana) {
-      lines.push('  "ruby" - the same note, annotated:');
-      lines.push(LG.FURIGANA);
-    }
-    if (opts && opts.diacritics) {
-      lines.push("           Write it fully vocalised, tashkeel and all:");
-      lines.push(LG.TASHKEEL);
-    }
-    lines.push("");
-    lines.push(
-      "Leave out anything that was not told. Reply [] if none of them were.",
-    );
-
-    const vcfg = helperConfig(cfg);
-    let raw;
-    try {
-      raw = await providerCall(
-        vcfg,
-        "You verify claims against a transcript. Answer with JSON only.",
-        [{ role: "user", content: lines.join("\n") }],
-        null,
-        { kind: "notebook", who: opts && opts.who },
-      );
-    } catch (e) {
-      return []; // never guess on failure
-    }
-    const m = String(raw).match(/\[[\s\S]*\]/);
-    if (!m) return [];
-    let arr;
-    try {
-      arr = JSON.parse(m[0]);
-    } catch (e) {
-      return [];
-    }
-    if (!Array.isArray(arr)) return [];
-    const valid = {};
-    candidates.forEach((c) => (valid[c.id] = true));
-    const out = [];
-    arr.forEach((x) => {
-      // accept either a bare tag string or the {tag, note, ruby} object form
-      const id = String(typeof x === "string" ? x : (x && x.tag) || "").replace(
-        /[^\w]/g,
-        "",
-      );
-      if (!valid[id] || out.some((o) => o.id === id)) return;
-      out.push({
-        id,
-        note: (x && typeof x.note === "string" && x.note.trim()) || null,
-        ruby: (x && typeof x.ruby === "string" && x.ruby.trim()) || null,
-      });
-    });
-    return out;
-  }
-
-  /* Checks whether a line of dialogue actually completed a trade. Only
-     called when the player physically offered the correct item but the
-     in-character reply didn't flag a completed trade — this second check
-     catches cases the villager missed, without letting a wordless
-     player action complete a trade on its own. */
-  async function confirmTrade(cfg, said, translation, deal) {
-    if (cfg.provider === "openrouter" && cfg.apiKey) {
-      return confirmTradeByDecisionModel(cfg, said, translation, deal);
-    }
-    const ask = [
-      "One line of dialogue, and a question about it.",
-      "",
-      deal.npcName + " said: " + JSON.stringify(said),
-      translation ? "In English, that is: " + JSON.stringify(translation) : "",
-      "",
-      "The traveller is holding out " + deal.wants + ".",
-      "",
-      "Question: in that line, did " +
-        deal.npcName +
-        " accept it and hand over " +
-        deal.gives +
-        "?",
-      "",
-      "Being interested, asking a question about it, saying they want it, or agreeing to",
-      "trade later is NOT acceptance. They have to be completing the exchange now.",
-      "",
-      "Answer with one word: yes or no.",
-    ].join("\n");
-    const vcfg = helperConfig(cfg);
-    try {
-      const raw = await providerCall(
-        vcfg,
-        "You answer yes or no about what a line of dialogue did.",
-        [{ role: "user", content: ask }],
-        null,
-        { kind: "trade", who: deal.npcName },
-      );
-      return /^\W*yes\b/i.test(String(raw).trim());
-    } catch (e) {
-      return false;
-    } // treat a failed check as no deal
   }
 
   /* Describes a thing a villager has just sold that the game has no item
@@ -1167,7 +966,7 @@ LG.llm = (function () {
     const body = { model: DECISION_MODEL, state, questions };
     // A trimmed-down cfg just for logging -- the real request always
     // targets DECISION_MODEL regardless of what cfg.model/helper name.
-    const lcfg = { provider: cfg.provider, apiKey: cfg.apiKey, model: DECISION_MODEL };
+    const lcfg = { apiKey: cfg.apiKey, model: DECISION_MODEL };
     const msg = [
       {
         role: "user",
@@ -1203,16 +1002,16 @@ LG.llm = (function () {
     }
   }
 
-  /* Asks the decision model to pick a destination, in place of the free-text call
-     below. The decision model only takes typed questions over a fixed set of options,
-     so this builds `state` from the same view data the chat prompt
-     uses, minus the places list and closing instructions -- those
-     become the Choice question's criteria/instructions instead -- and
-     it returns only `{go}`, never `{go, why}`: a System One model
-     returns a probability-weighted choice, not a reason for it, and
-     decideWhereToGo (game.js) already treats a missing `why` as
-     "nothing to report". Fails closed, same as intent() below. */
-  async function decideByDecisionModel(cfg, o) {
+  /* Decides where a villager goes next. Only called when something relevant
+     has changed (arrival, hour change, weather change, new fact learned).
+
+     The decision model only takes typed questions over a fixed set of
+     options, so the places are the Choice question's criteria and
+     everything else is `state`. It returns only `{go}`: a System One
+     model gives a probability-weighted choice, not a reason for it.
+     Fails closed: null means the caller falls back to habit. */
+  async function intent(cfg, opts) {
+    const o = opts || {};
     const state = [
       "You are " + o.me.name + " — " + o.me.job + ". " + o.me.persona,
       o.goal ? "What you are about: " + o.goal : null,
@@ -1252,13 +1051,12 @@ LG.llm = (function () {
     return choice ? { go: choice } : null;
   }
 
-  /* Asks the decision model whether a line of dialogue actually completed a trade, in
-     place of the free-text yes/no call confirmTrade makes below -- same
-     fixed-choice shape as decideByDecisionModel, just two named options instead
-     of a place list. confirmTrade reaches this whenever the decision model is reachable
-     at all (see DESIGN.md); it checks that itself before ever calling
-     here. */
-  async function confirmTradeByDecisionModel(cfg, said, translation, deal) {
+  /* Checks whether a line of dialogue actually completed a trade. Only
+     called when the player physically offered the correct item but the
+     in-character reply didn't flag a completed trade — this second check
+     catches cases the villager missed, without letting a wordless
+     player action complete a trade on its own. A failed check is no deal. */
+  async function confirmTrade(cfg, said, translation, deal) {
     const state = [
       deal.npcName + " said: " + JSON.stringify(said),
       translation ? "In English, that is: " + JSON.stringify(translation) : null,
@@ -1283,16 +1081,14 @@ LG.llm = (function () {
     return !!(answers && answers.deal && answers.deal.choice === "yes");
   }
 
-  /* Asks the decision model which of several candidate facts a line of dialogue
-     actually stated outright, one choice question per candidate settled
-     in a single call -- cheaper than the helper-model call judge() makes
-     below, since the decision model is priced by input tokens alone. It cannot write
-     the note in the player's language the way the helper model does --
-     no generated prose, see DECISION_MODEL above -- so a confirmed fact comes
-     back with no note, the same shape judge() itself returns when the
-     model left one out; verifyRevealed already falls back to the line
-     as spoken in that case. */
-  async function judgeByDecisionModel(cfg, said, translation, candidates, who) {
+  /* Checks whether the villager's line actually stated each candidate
+     fact, one choice question per candidate settled in a single call. The
+     in-character model's own self-reported "revealed" list is unreliable
+     — it flags facts it merely mentioned or alluded to, not just ones it
+     stated outright. Returns the confirmed ids. Fails closed: nothing
+     unconfirmed gets recorded. */
+  async function judge(cfg, said, translation, candidates, who) {
+    if (!candidates.length) return [];
     const state = [
       "The speaker said: " + JSON.stringify(said),
       translation ? "In English, that is: " + JSON.stringify(translation) : null,
@@ -1314,94 +1110,8 @@ LG.llm = (function () {
     const answers = await askDecisionModel(cfg, { kind: "notebook", who: who }, state, questions);
     if (!answers) return [];
     return candidates
-      .filter((c) => answers[c.id] && answers[c.id].choice === "yes")
-      .map((c) => ({ id: c.id, note: null, ruby: null }));
-  }
-
-  /* Decides where a villager goes next and why.
-
-     Previously this was purely a probability table (e.g. 60% chance of
-     going to work in the morning), independent of what the villager
-     actually knew or wanted — a villager looking for a saw would never
-     actually go looking for one, and one just told the bakery has bread
-     wouldn't walk there. Since villagers already have a goal, memory, and
-     a helper model available, this uses that instead of a dice roll.
-
-     Only called when something relevant has changed (arrival, hour
-     change, weather change, new fact learned) — an already-settled
-     villager isn't re-asked. */
-  async function intent(cfg, opts) {
-    const o = opts || {};
-    /* Movement only -- the decision model has no route through Logfare and nothing to
-       say for dialogue or chatter, which need generated text (see
-       DECISION_MODEL above). Used whenever it's reachable at all; there's no
-       setting to turn it off. */
-    if (cfg.provider === "openrouter" && cfg.apiKey) {
-      return decideByDecisionModel(cfg, o);
-    }
-    const lines = [
-      "You are " + o.me.name + " — " + o.me.job + ". " + o.me.persona,
-      o.goal ? "What you are about: " + o.goal : null,
-      "",
-      o.when || null,
-      "You are " + o.here + ".",
-      "",
-      // dated, attributed list of facts — same content the player-facing prompt shows
-      o.held && o.held.length
-        ? "What you know, and how you came by it:\n" +
-          o.held.map((k) => "- " + k).join("\n")
-        : null,
-      "",
-      /* Locations of nearby villagers, so a fact like "Sanna has the
-         cards" can actually be acted on — otherwise a villager could know
-         exactly who has something with no way to express going to them. */
-      o.folk && o.folk.length
-        ? "Who you have seen about the village:\n" +
-          o.folk.map((f) => "- " + f.name + ", " + f.where).join("\n")
-        : null,
-      "",
-      /* Places are given as a literal JSON array of accepted strings,
-         not a bulleted list — a bulleted list gets answered in loose
-         prose (e.g. "village green" for "the village green"), which then
-         fails to match any option and silently leaves the villager
-         stuck. */
-      'Places you could go. "go" must be one of these strings exactly:',
-      JSON.stringify(o.places.map((p) => p.name)),
-      o.places.some((p) => p.note)
-        ? o.places
-            .filter((p) => p.note)
-            .map((p) => "  " + p.name + " \u2014 " + p.note)
-            .join("\n")
-        : null,
-      "",
-      /* Bug history: an earlier version of this prompt ended "even if the
-         reason is only that it is your own bed and it is late," meant as
-         permission to give a mundane answer. A model instead treated it
-         as a literal precondition — one villager's reasoning concluded
-         the "bed" clause didn't apply because it wasn't actually late. */
-      "Decide where to be for the next while, and why.",
-      "",
-      "Reply with only a JSON object:",
-      '{"go": "exactly one of the strings listed above", "why": "a few words, in English"}',
-    ]
-      .filter((x) => x !== null && x !== undefined)
-      .join("\n");
-    const vcfg = helperConfig(cfg);
-    const sys = "You decide what a villager does next. Answer with JSON only.";
-    try {
-      const raw = await providerCall(
-        vcfg,
-        sys,
-        [{ role: "user", content: lines }],
-        null,
-        { kind: "intent", who: o.me.name },
-      );
-      const obj = parseJSON(raw);
-      if (!obj || !obj.go) return null;
-      return obj;
-    } catch (e) {
-      return null;
-    }
+      .map((c) => c.id)
+      .filter((id) => answers[id] && answers[id].choice === "yes");
   }
 
   /* Decides whether a villager at the noticeboard has anything worth
@@ -1836,8 +1546,7 @@ LG.llm = (function () {
   /* Returns the parsed JSON object the character replied with. `opts`
      may carry `cachePrefixes`, leading parts of `system` that stay the
      same turn to turn (each cached -- see systemParts), and `session`, an id
-     for the conversation (OpenRouter's sticky routing). Logfare's API
-     isn't known to take either, so it's sent neither. */
+     for the conversation (OpenRouter's sticky routing). */
   async function speak(cfg, system, messages, schema, opts) {
     const raw = await providerCall(cfg, system, messages, schema,
       Object.assign({ kind: "villager" }, opts));

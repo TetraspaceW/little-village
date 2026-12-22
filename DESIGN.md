@@ -318,26 +318,27 @@ Each of these was a bug first:
   the village language, with its gloss blurred until clicked, like every gloss,
   because overhearing is a comprehension test.
 
-- **Gossip has its own allowance** (`TRIM.*.gossip` in `js/view.js`). It used to share
+- **Gossip is never trimmed** from what a villager knows (`js/view.js`). It used to share
   one limit with errand facts and came last, so whoever knew most of the errand, the
-  village gossip above all, never had any gossip in a conversation.
-- **Ties** (`LG.TIES`) are what's going on between two villagers. The two in one hold it
+  village gossip above all, never had any in a conversation. Which of it to bring up is
+  their choice, not a random draw.
+- **Ties** (`LG.TIES`) are things that happened between two villagers, with no feelings
+  attached: what anyone makes of it is theirs. The two in one hold it
   in their own words, or don't hold it because they don't know. They're laid over the
   finished errand with separate randomness, so a seed still builds the same errand, and
   they're left out of the old-save digest.
 - Overheard gossip is judged against the line and reaches the notebook. Overheard errand
   facts don't: a lead still has to be told to you.
 
-## Wanting an answer first
+## Parting with things
 
-- The errand could be finished by tapping phrases and holding out items. Some holders
-  now want to be told something before they deal (`trade.ask`, from `LG.ASKS`), which no
-  phrase or gesture answers.
-- **Whether an answer will do is the villager's call.** Nothing in code checks it, and
-  they're told they have only the traveller's word, so a lie works if it's
-  understood. It's then something the traveller said, and travels as that.
-- One asker per village always asks after a neighbour they have a tie with, so gossip is
-  worth having. An invented answer works too, so no errand depends on finding any.
+- **The villagers' minds are the model's.** The game supplies what happened, what they
+  hold and what they've been told. What they feel, suspect, ask and decide is theirs.
+- Holders used to be told to say their price plainly and to hand the thing over once it
+  was offered, so there was nobody to persuade. The deal now says the thing is theirs and
+  up to them. Tried and removed: assigning each one a question the traveller had to
+  answer, which scripted the suspicion too.
+- So a holder can refuse, and code doesn't overrule them.
 - Above beginner the phrase tray keeps only what gets nothing done (`basic`).
 
 ## Noticeboard

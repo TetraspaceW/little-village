@@ -87,12 +87,11 @@ Opening `index.html` directly (`file://`) will also suffice to run the game loca
   into anything in it. Holding an item out to them works regardless of
   language, but doesn't complete a trade by itself — they still have to
   agree.
-- **Being asked.** At least one villager in every errand wants an answer before
-  their thing changes hands: who you are, what it's for, who sent you, or what
-  people are saying about a neighbour. Holding out the right item doesn't answer
-  it; you have to say something, in their language. It doesn't have to be true.
+- **Bluffing.** Whoever holds a thing decides whether you get it. The right item in
+  your hand may not settle it: they can ask who you are or what it's for, and
+  they have only your word for the answer.
 - **Gossip.** Each village has a handful of things going on between its
-  villagers: a broken wheelbarrow nobody has owned up to, a diary somebody
+  villagers: a wheelbarrow somebody broke and said nothing about, a diary somebody
   read. Whoever it's about may not know. Villagers tell you and each
   other, and what you hear, overhearing included, goes under its own heading in
   the notebook.

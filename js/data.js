@@ -1469,48 +1469,39 @@ LG.OPINIONS = [
   'sings badly but sings anyway'
 ];
 
-/* What is going on between two villagers. `text` is how anybody else tells
+/* What has happened between two villagers. `text` is how anybody else tells
    it; `a` and `b` are how the two of them hold it themselves, and one left
-   out doesn't know. The child is never in one (see addTies in chain.js), and
+   out doesn't know. Only what happened: what anyone feels or does about it
+   is theirs. The child is never in one (see addTies in chain.js), and
    nothing in one is an item, or it would read as a lead. */
 LG.TIES = [
-  { text: '{a} broke {b}\'s wheelbarrow and has not owned up to it.',
-    a: 'You broke {b}\'s wheelbarrow and have not owned up to it.' },
-  { text: '{a} and {b} have not spoken properly since the harvest supper.',
-    a: 'You and {b} have not spoken properly since the harvest supper.',
-    b: 'You and {a} have not spoken properly since the harvest supper.' },
-  { text: '{a} lost a bet to {b} and keeps finding reasons not to pay.',
-    a: 'You lost a bet to {b} and keep finding reasons not to pay.',
-    b: '{a} lost a bet to you and keeps finding reasons not to pay.' },
-  { text: '{a} told everyone that {b}\'s prize marrow was bought at the market.',
-    a: 'You told everyone that {b}\'s prize marrow was bought at the market.',
+  { text: '{a} broke {b}\'s wheelbarrow and has not told {b}.',
+    a: 'You broke {b}\'s wheelbarrow and have not told {b}.' },
+  { text: '{a} and {b} had a shouting match at the harvest supper.',
+    a: 'You and {b} had a shouting match at the harvest supper.',
+    b: 'You and {a} had a shouting match at the harvest supper.' },
+  { text: '{a} lost a bet to {b} in the spring and has not paid.',
+    a: 'You lost a bet to {b} in the spring and have not paid.',
+    b: '{a} lost a bet to you in the spring and has not paid.' },
+  { text: '{a} told people that {b}\'s prize marrow was bought at the market.',
+    a: 'You told people that {b}\'s prize marrow was bought at the market.',
     b: 'Somebody has been saying your prize marrow was bought at the market.' },
-  { text: '{a} has been moving the fence a little further onto {b}\'s land every spring.',
-    a: 'You have been moving the fence a little further onto {b}\'s land every spring.' },
-  { text: '{a} is learning to dance in secret, and {b} is the one teaching it.',
-    a: 'You are learning to dance in secret, and {b} is teaching you.',
-    b: 'You are teaching {a} to dance, and it is meant to be a secret.' },
+  { text: '{a} has moved the fence a little further onto {b}\'s land every spring.',
+    a: 'You have moved the fence a little further onto {b}\'s land every spring.' },
+  { text: '{a} has been taking dancing lessons from {b} after dark.',
+    a: 'You have been taking dancing lessons from {b} after dark.',
+    b: 'You have been giving {a} dancing lessons after dark.' },
   { text: '{a} is passing off {b}\'s dumpling recipe as an old family one.',
     a: 'You are passing off {b}\'s dumpling recipe as an old family one.' },
-  { text: '{a} mended {b}\'s roof in the night and will not say so.',
-    a: 'You mended {b}\'s roof in the night and have not said so.',
+  { text: '{a} mended {b}\'s roof in the night and has not told {b}.',
+    a: 'You mended {b}\'s roof in the night and have not told {b}.',
     b: 'Somebody mended your roof in the night, and you do not know who.' },
-  { text: '{a} read {b}\'s diary and wishes they had not.',
-    a: 'You read {b}\'s diary and wish you had not.' },
-  { text: '{a} wants to leave the village, and only {b} has been told.',
-    a: 'You want to leave the village, and have told only {b}.',
-    b: '{a} wants to leave the village, and has told only you.' }
+  { text: '{a} read {b}\'s diary.',
+    a: 'You read {b}\'s diary.' },
+  { text: '{a} has applied for a job in the city, and told only {b}.',
+    a: 'You have applied for a job in the city, and told only {b}.',
+    b: '{a} has applied for a job in the city, and told only you.' }
 ];
-
-/* What a villager in the errand wants to hear before their thing changes
-   hands. It takes words: holding the right item out doesn't answer it. The
-   answer needn't be true. `{about}` is a neighbour. */
-LG.ASKS = {
-  who:  'You do not know this traveller. Before anything changes hands you want to know who they are and what brought them to the village.',
-  why:  'Before anything changes hands you want to know what the traveller is going to do with it.',
-  sent: 'Before anything changes hands you want to know who sent the traveller to you, and why that person did not come themselves.',
-  news: 'Before anything changes hands you want to hear what people are saying about {about}. You have not liked to ask around yourself.'
-};
 
 /* ----------------------------------------------------------- villagers
    Static identity data only — name, job, appearance, base stock. What

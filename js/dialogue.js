@@ -77,7 +77,7 @@ LG.dialogue = (function () {
     volatile.push('You are ' + v.here + '.');
     sep(volatile);
     volatile.push('# The player');
-    volatile.push('A traveller visiting the village.');
+    volatile.push('A traveller visiting the village.' + (npc.history.length ? '' : ' You have not spoken to them before.'));
     const worn = LG.pockets.wornList();
     if (worn) volatile.push('They are wearing: ' + worn + ' — you can see it on them.');
     const lit = LG.pockets.litList();
@@ -196,8 +196,6 @@ LG.dialogue = (function () {
       volatile.push('You will give in return: ' + (trade.gives === 'coins'
         ? coins(trade.givesCount)
         : LG.itemSaid(trade.gives, s.lang)) + '.');
-      // Something they want to be told first; the hint is worded to come after it.
-      if (trade.ask) volatile.push(trade.ask + ' A few words are enough if you can follow them. You have only the traveller\'s word for what they tell you.');
       volatile.push(trade.hint);
     }
     /* A finished deal is stated as finished; left out, the villager tried
@@ -316,8 +314,7 @@ LG.dialogue = (function () {
     }
     if (trade) {
       stable.push('Set "action" to "trade" at the moment you actually hand over ' + (trade.gives === 'coins' ? 'the coins' : LG.itemSaid(trade.gives, s.lang)) + ', and not before.');
-      stable.push('Someone holding an object out to you is a gesture you understand without words — but a gesture is not yet a bargain. If it is not clear what the two of you are exchanging, ask them before you take it. Once the exchange is plain to you both' +
-        (trade.ask ? ' and they have told you what you wanted to know' : '') + ', take it and hand yours over in the same breath.');
+      stable.push('Someone holding an object out to you is a gesture you understand without words — but a gesture is not yet a bargain. If it is not clear what the two of you are exchanging, ask them before you take it. Once you have both agreed, take it and hand yours over in the same breath.');
     }
     // Every field required, the optional ones nullable: what the prompt says, and what strict mode wants.
     const props = {}, required = [];

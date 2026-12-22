@@ -64,9 +64,8 @@ LG.chain = (function () {
   // Facts about the villagers themselves rather than the errand.
   function isGossip(f) { return !!f && (f.type === 'opinion' || f.type === 'tie'); }
 
-  /* What's going on between the villagers, and who in the errand wants to be
-     told something before they deal. Laid over a finished plan with its own
-     randomness, so a seed still builds the errand it always did. */
+  /* What has happened between the villagers. Laid over a finished plan with
+     its own randomness, so a seed still builds the errand it always did. */
   const TIE_COUNT = 5;
   function addTies(plan, seed) {
     const rnd = mulberry32(hashSeed(seed + '#ties'));
@@ -75,23 +74,14 @@ LG.chain = (function () {
     // The child tells these; she isn't in them.
     const grown = LG.NPCS.filter(n => n !== gossip).map(n => n.id);
 
-    /* Not the client, who has been asking everyone, nor the shop, which
-       sells to anybody. The first always asks after a neighbour. */
-    const wary = shuffled(plan.links.filter(lk => lk.i > 0 && lk.npcId !== (gossip || {}).id &&
-      (LG.NPCS.find(n => n.id === lk.npcId) || {}).prefers !== 'shop'), rnd);
-    const asker = wary.length ? wary[0].npcId : null;
-
-    let fid = Object.keys(plan.facts).length, about = null;
+    let fid = Object.keys(plan.facts).length;
     const paired = {};
-    shuffled(LG.TIES, rnd).slice(0, TIE_COUNT).forEach((t, i) => {
+    shuffled(LG.TIES, rnd).slice(0, TIE_COUNT).forEach(t => {
       let two;
       do {
         two = shuffled(grown, rnd).slice(0, 2);
-        // Whoever the asker asks after, there is something to hear about.
-        if (i === 0 && asker && two.indexOf(asker) === -1) two[(rnd() * 2) | 0] = asker;
       } while (paired[two.slice().sort().join()]);
       paired[two.slice().sort().join()] = true;
-      if (i === 0 && asker) about = two.find(id => id !== asker);
 
       const fill = s => s.replace(/\{a\}/g, nameOf(two[0])).replace(/\{b\}/g, nameOf(two[1]));
       const id = 'f' + (fid++), own = {}, holders = {};
@@ -104,13 +94,6 @@ LG.chain = (function () {
       Object.keys(holders).forEach(x => plan.npcFacts[x].push(id));
     });
 
-    wary.forEach((lk, i) => {
-      if (i > 0 && rnd() < 0.5) return;
-      const kind = i === 0 ? 'news' : pick(['who', 'why', 'sent'], rnd);
-      const deal = plan.roles[lk.npcId].trade;
-      deal.ask = LG.ASKS[kind].replace('{about}', nameOf(about));
-      deal.hint = deal.hint.replace(/^Once /, 'Once you have had an answer to that, and ');
-    });
     return plan;
   }
 
@@ -285,30 +268,24 @@ LG.chain = (function () {
           : 'You have ' + a(lk.gives) + ' and you are willing to sell it, but you want ' +
             NUMWORD[lk.wantsCount] + ' coins for it — ' + lk.reason + '.') +
           ' You never give credit and you never come down on the price, though you are perfectly polite about it.';
-        r.trade.hint = 'Once the traveller has agreed the price and is paying you ' + NUMWORD[lk.wantsCount] +
-          ' coins, sell them ' + a(lk.gives) + '.';
       } else if (lk.kind === 'errand' && isBeast) {
         r.goal = 'Your ' + named(lk.wants) + ', ' + beastName + ', has wandered off again — ' +
           'somewhere ' + place.en + ', you think. You are worried. You will give ' +
           a(lk.gives) + ' to whoever brings ' + beastName + ' back, and you mention ' +
           'it to anyone who will listen.';
-        r.trade.hint = 'Once the traveller is handing ' + beastName + ' back to you' +
-          ', take them and hand over ' + a(lk.gives) + '.';
       } else if (lk.kind === 'errand') {
         r.goal = 'You need ' + a(lk.wants) + ' — ' + lk.reason + '. You believe there ' +
           'is one ' + place.en + ' but you cannot go and get it yourself. You will give ' +
           a(lk.gives) + ' to whoever fetches it.';
-        r.trade.hint = 'Once the traveller is giving you ' + a(lk.wants) +
-          ', take it and hand over ' + a(lk.gives) + '.';
       } else {
         // "coins" is plural, so use "them"/"they" instead of "it" when gives === 'coins'
         const them = lk.gives === 'coins' ? 'them' : 'it';
         r.goal = 'You have ' + a(lk.gives) + ' and you keep ' + them + ' on you. You will part ' +
-          'with ' + them + ' for one thing only: ' + a(lk.wants) + ' — ' + lk.reason +
-          '. Say so plainly if anyone asks.';
-        r.trade.hint = 'Once it is plain that the traveller is trading you ' + a(lk.wants) +
-          ' for it, take it and hand over ' + a(lk.gives) + '.';
+          'with ' + them + ' for one thing only: ' + a(lk.wants) + ' — ' + lk.reason + '.';
       }
+      /* Whether they part with it, and what they'd want to know first, is
+         theirs to decide. Told when to hand it over, they handed it over. */
+      if (i > 0) r.trade.hint = 'It is yours, and whether this traveller gets it is up to you.';
     });
 
     bystanders.forEach(n => { roles[n.id].goal = plainGoal(n.id); });

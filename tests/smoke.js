@@ -189,19 +189,19 @@ ok(opinionsChecked > 0, 'the village has opinions to check at all');
 section('the three callers get the amounts they asked for');
 for (const n of npcs) {
   const i = LG.view.of(n, 'intent'), c = LG.view.of(n, 'chat'), p = LG.view.of(n, 'player');
-  ok(i.knows.length <= LG.view.TRIM.intent.knows + LG.view.TRIM.intent.gossip, n.def.name + ': intent knows trimmed');
+  ok(i.knows.filter(f => !f.gossip).length <= LG.view.TRIM.intent.knows, n.def.name + ': intent knows trimmed');
   ok(i.memory.length <= LG.view.TRIM.intent.memory, n.def.name + ': intent memory trimmed');
   ok(i.folk.length <= LG.view.TRIM.intent.folk, n.def.name + ': intent folk trimmed');
   ok(c.knows.filter(f => !f.gossip).length <= LG.view.TRIM.chat.knows, n.def.name + ': chat knows trimmed');
   ok(c.knows.filter(f => f.gossip).length ===
-     Math.min(LG.view.TRIM.chat.gossip, p.knows.filter(f => f.gossip).length),
-     n.def.name + ': however much of the errand they know, there is room for gossip');
+     p.knows.filter(f => f.gossip).length,
+     n.def.name + ': however much of the errand they know, all their gossip is to hand');
   ok(c.memory.length <= LG.view.TRIM.chat.memory, n.def.name + ': chat memory trimmed');
   ok(p.knows.length === n.facts.length,
      n.def.name + ': the player-facing prompt lists every fact, so every tag is nameable');
 }
 
-section('what is between two villagers, and who wants telling something');
+section('what has happened between two villagers');
 for (let i = 0; i < 60; i++) {
   const level = ['beginner', 'intermediate', 'advanced'][i % 3];
   const p = LG.chain.generate({ level, seed: 'ties-' + i });
@@ -215,24 +215,13 @@ for (let i = 0; i < 60; i++) {
     LG.NPCS.filter(n => f.text.indexOf(n.name) !== -1).forEach(n =>
       ok(!!f.holders[n.id] === !!f.own[n.id], p.seed + ': ' + n.name + ' holds it as their own or not at all'));
   });
-  const asks = p.links.filter(lk => p.roles[lk.npcId].trade.ask);
-  ok(asks.length > 0, p.seed + ': somebody wants an answer first');
-  ok(asks.every(lk => lk.i > 0 && lk.npcId !== 'nadia'), p.seed + ': never the client, nor the shop');
-  asks.forEach(lk => ok(/^Once you have had an answer to that, and /.test(p.roles[lk.npcId].trade.hint),
-     p.seed + ': and the deal waits for it'));
-  const news = asks.map(lk => ({ me: lk.npcName, m: /saying about (\w+)\./.exec(p.roles[lk.npcId].trade.ask) }))
-                   .filter(x => x.m);
-  ok(news.length === 1 && ties.some(f => f.text.indexOf(news[0].me) !== -1 && f.text.indexOf(news[0].m[1]) !== -1),
-     p.seed + ': there is something to hear about the neighbour asked after');
+  p.links.slice(1).forEach(lk => ok(/up to you/.test(p.roles[lk.npcId].trade.hint),
+     p.seed + ': whoever holds a thing decides about it'));
 }
 for (const t of LG.TIES) {
   const hit = Object.keys(LG.ITEMS).map(k => LG.ITEMS[k].en)
     .find(en => new RegExp('\\b' + en + 's?\\b', 'i').test(t.text));
   ok(!hit, 'no tie mentions an item (' + hit + '): ' + t.text);
-}
-for (const n of npcs) {
-  const prompt = LG.dialogue._debugPrompt(n, null), ask = ((plan.roles[n.def.id] || {}).trade || {}).ask;
-  if (ask) ok(prompt.indexOf(ask) !== -1, n.def.name + ': is told what they want to hear');
 }
 
 section('the phrases on offer');

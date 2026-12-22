@@ -15,7 +15,7 @@ needs to succeed:
 ```js
 await page.goto('http://localhost:8765/');
 await page.evaluate(() => localStorage.setItem('lg-settings',
-  JSON.stringify({ apiKey: 'sk-placeholder', provider: 'openrouter', lang: 'ru' })));
+  JSON.stringify({ apiKey: 'sk-placeholder', lang: 'ru' })));
 await page.reload();
 ```
 

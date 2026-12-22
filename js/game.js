@@ -515,7 +515,7 @@ LG.game = (function () {
   const nearRect = W.nearRect;
 
   /* Where a villager goes is decided from their goal and what they know
-     (the decision model or the helper model), not a dice roll; PHASE_TABLE in npc.js is
+     (the decision model), not a dice roll; PHASE_TABLE in npc.js is
      the fallback. Asked at most once per DECIDE_COOL seconds. */
   const DECIDE_COOL = 25;
 
@@ -609,7 +609,7 @@ LG.game = (function () {
         think(n, 'wanted to go somewhere that is not a place', String(res.go));
         return;
       }
-      n.why = res.why || '';
+      n.why = '';                  // the decision model gives no reason
       if (want.after === 'player') {
         // A chase, not a walk: no `wantsGo`, so nothing stale is left once it ends.
         n.followingPlayer = true;
@@ -686,9 +686,8 @@ LG.game = (function () {
       : [];
     if (!claimed.length) return;
     const candidates = claimed.map(id => ({ id, text: plan.facts[id].text }));
-    const L = C.language();
-    LG.llm.judge(C.llm(), text, entry.translation, candidates, { who: n.def.name, langName: L.name })
-      .then(confirmed => { confirmed.forEach(c => entry.factIds.push(c.id)); })
+    LG.llm.judge(C.llm(), text, entry.translation, candidates, n.def.name)
+      .then(confirmed => { entry.factIds.push(...confirmed); })
       .catch(() => {});
   }
 

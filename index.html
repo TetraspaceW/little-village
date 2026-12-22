@@ -121,8 +121,8 @@
       <div id="setLede">
         <p class="lede">Thirteen people live here. None of them speak your language.</p>
         <p>The villagers are played by a language model, so the game needs an API key
-        before it can start. It is kept in this browser and sent only to the provider
-        you pick below.</p>
+        before it can start. It is kept in this browser and sent only to
+        OpenRouter.</p>
       </div>
 
       <label>Language the villagers speak
@@ -183,16 +183,9 @@
 
       <hr>
 
-      <label>Provider
-        <select id="setProvider">
-          <option value="openrouter">OpenRouter</option>
-          <option value="logfare">Logfare</option>
-        </select>
-      </label>
-
-      <label id="keyRow">API key
+      <label id="keyRow">OpenRouter key
         <input id="setKey" type="password" placeholder="sk-…" autocomplete="off">
-        <small id="keyHint"></small>
+        <small>From openrouter.ai/keys.</small>
         <small id="setKeyNote" style="display:none;opacity:.75"></small>
       </label>
 
@@ -205,10 +198,9 @@
         <select id="setHelper"></select>
         <input id="setHelperCustom" type="text" placeholder="e.g. xiaomi/mimo-v2.5" autocomplete="off">
         <small>Does the bookkeeping the villagers are bad at: filling in missing
-        translations and furigana, writing what a villager takes away from a
-        conversation, and (on Logfare, which has no decision model) checking what they actually
-        told you and confirming a trade was agreed. Cheap and literal-minded beats
-        clever here. On OpenRouter, Liquid AI's d1-ultra handles movement decisions, trade
+        translations and furigana, and writing what a villager takes away from a
+        conversation. Cheap and literal-minded beats
+        clever here. Liquid AI's d1-ultra handles movement decisions, trade
         confirmation, and fact-checking instead — a fixed set of options in, a typed
         choice and a probability out, no prose, cheaper than asking the helper model.</small>
       </label>
@@ -221,8 +213,8 @@
 
       <p class="note" id="setSaveNote"></p>
 
-      <p class="note">The key lives in this browser's local storage and goes only to the
-      provider above. Anyone with access to your browser profile can read it, so use a key
+      <p class="note">The key lives in this browser's local storage and goes only to
+      OpenRouter. Anyone with access to your browser profile can read it, so use a key
       you are happy to rotate. If you opened this page as a file, serve it over
       <code>http://localhost</code> instead — browsers block API calls from
       <code>file://</code> pages.</p>

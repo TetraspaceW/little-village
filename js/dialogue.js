@@ -788,16 +788,10 @@ LG.dialogue = (function () {
       .filter(id => plan.facts[id] && npc.facts.indexOf(id) !== -1 && !LG.ledger.hasNote(id));
     if (!claimed.length) return;
     const candidates = claimed.map(id => ({ id, text: plan.facts[id].text }));
-    const L = LG.config.language();
     try {
-      const confirmed = await LG.llm.judge(LG.config.llm(), spoken, reply.translation, candidates,
-                                           { who: npc.def.name, langName: L.name, furigana: !!L.furigana, diacritics: !!L.diacritics });
-      confirmed.forEach(c => {
-        // fall back to the line as spoken, so a note is never in the wrong language
-        const note = c.note || spoken;
-        const nRuby = usableRuby(c.ruby, c.note) || (c.note ? null : ruby);
-        LG.ledger.learn(c.id, npc, note, nRuby);
-      });
+      const confirmed = await LG.llm.judge(LG.config.llm(), spoken, reply.translation, candidates, npc.def.name);
+      // the note is the line as spoken, so it's never in the wrong language
+      confirmed.forEach(id => LG.ledger.learn(id, npc, spoken, ruby));
     } catch (e) { /* an unwritten note is always better than a wrong one */ }
   }
 

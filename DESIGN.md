@@ -334,6 +334,11 @@ Each of these was a bug first:
 
 - **The villagers' minds are the model's.** The game supplies what happened, what they
   hold and what they've been told. What they feel, suspect, ask and decide is theirs.
+- **They can start with thoughts.** An opinion, a grudge or a regret from before the game
+  began is backstory, like a persona: they came to it themselves, earlier. The line is
+  at the present. The game doesn't write how they react to the traveller, what they make
+  of news, or what they do next, and they can change their mind about what they started
+  with.
 - Holders used to be told to say their price plainly and to hand the thing over once it
   was offered, so there was nobody to persuade. The deal now says the thing is theirs and
   up to them. Tried and removed: assigning each one a question the traveller had to

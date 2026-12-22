@@ -215,8 +215,13 @@ for (let i = 0; i < 60; i++) {
     LG.NPCS.filter(n => f.text.indexOf(n.name) !== -1).forEach(n =>
       ok(!!f.holders[n.id] === !!f.own[n.id], p.seed + ': ' + n.name + ' holds it as their own or not at all'));
   });
-  p.links.slice(1).forEach(lk => ok(/up to you/.test(p.roles[lk.npcId].trade.hint),
+  p.links.forEach(lk => ok(/up to you/.test(p.roles[lk.npcId].trade.hint),
      p.seed + ': whoever holds a thing decides about it'));
+}
+for (const n of npcs) {
+  const goals = [LG.chain.plainGoal(n.def.id), (plan.roles[n.def.id] || {}).goal];
+  ok(!goals.some(g => /you are (worried|happy)|more than anything|perfectly polite|you ask everyone|take it and/i.test(g)),
+     n.def.name + ': is told their circumstances, not how to feel or act');
 }
 for (const t of LG.TIES) {
   const hit = Object.keys(LG.ITEMS).map(k => LG.ITEMS[k].en)

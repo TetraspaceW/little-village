@@ -338,6 +338,11 @@ Each of these was a bug first:
   was offered, so there was nobody to persuade. The deal now says the thing is theirs and
   up to them. Tried and removed: assigning each one a question the traveller had to
   answer, which scripted the suspicion too.
+- The same goes for every goal in `js/chain.js`: circumstances and reasons, with no
+  moods, manners or orders ("you are worried", "you mention it to anyone who will
+  listen", "take it and give them…"). Two constraints stay because the game imposes
+  them: an errand item's price is fixed, since a trade takes exactly that many coins,
+  and villagers can't fetch things themselves.
 - So a holder can refuse, and code doesn't overrule them.
 - Above beginner the phrase tray keeps only what gets nothing done (`basic`).
 

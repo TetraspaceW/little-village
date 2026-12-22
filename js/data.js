@@ -1452,7 +1452,7 @@ LG.PLACES = [
 /* ------------------------------------------------------------- flavour */
 LG.REASONS = [
   'it is for your mother\'s birthday tomorrow',
-  'you promised it to your daughter and you cannot go back on that',
+  'you promised it to your daughter',
   'you lost the last one and you have not slept since',
   'you need it for the festival on Sunday',
   'you lost a bet and this is what you owe',

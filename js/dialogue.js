@@ -114,7 +114,7 @@ LG.dialogue = (function () {
       if (v.trade.stock.length) {
         volatile.push('In your hands right now, bought off the traveller: ' +
           v.trade.stock.map(it => LG.itemSaid(it.id, s.lang) + (it.n > 1 ? ' \u00d7' + it.n : '')).join(', ') +
-          '. You have these; you can say so, and sell them on if you like.');
+          '. These are yours now.');
       }
       volatile.push('These are yours to sell. The price is what you usually ask, not a rule:');
       v.trade.sells.forEach(w => volatile.push('- ' + LG.itemSaid(w.i, s.lang) + ' — ' + coins(w.p) + ' [' + w.i + ']'));
@@ -144,9 +144,9 @@ LG.dialogue = (function () {
       }
       volatile.push('The traveller has ' + coins(LG.ledger.count('coins')) + ' on them.');
 
-      volatile.push('Offer your goods the way you would to any customer, and haggle if it suits you.');
+      volatile.push('What you ask, what you settle for and who you sell to are up to you.');
       // Coins pay for what hasn't been handed over yet; the till says what has.
-      volatile.push('If the traveller holds out their coins, that is them paying you for something you have not handed over yet — take the money and hand the goods over in the same breath. Something the record already shows you were paid for is not being bought a second time.');
+      volatile.push('If the traveller holds out their coins, that is them offering to pay for something you have not handed over yet. If you sell it, the money and the goods change hands in the same breath. Something the record already shows you were paid for is not being bought a second time.');
       volatile.push('Two things at once is still one sale: put both tags in "item" and the total in "price". Only list what you are actually handing over this turn.');
       /* Stock is a prior, not a manifest: anything without a tag above
          that their trade would plausibly have is theirs to sell under a
@@ -190,10 +190,10 @@ LG.dialogue = (function () {
     if (trade) {
       sep(volatile);
       volatile.push('# Your deal');
-      volatile.push('You want: ' + (trade.wants === 'coins'
+      volatile.push('What you want: ' + (trade.wants === 'coins'
         ? coins(trade.wantsCount)
         : LG.itemSaid(trade.wants, s.lang)) + '.');
-      volatile.push('You will give in return: ' + (trade.gives === 'coins'
+      volatile.push('What you have to give for it: ' + (trade.gives === 'coins'
         ? coins(trade.givesCount)
         : LG.itemSaid(trade.gives, s.lang)) + '.');
       volatile.push(trade.hint);

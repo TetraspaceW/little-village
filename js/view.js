@@ -13,13 +13,15 @@ LG.view = (function () {
 
   /* How much of `knows`/`memory`/`folk` each caller gets; 0 is all. The
      player-facing prompt gets every fact, since it may cite any by tag; the
-     helper calls make one small decision and get a trimmed list. */
+     helper calls make one small decision and get a trimmed list. Gossip is
+     counted apart from the errand: it comes last in `knows`, so under one
+     limit whoever knew most of the errand never had any gossip to tell. */
   const TRIM = {
-    all:    { knows: 0, memory: 0,  folk: 0 },
-    player: { knows: 0, memory: 12, folk: 0 },
-    intent: { knows: 6, memory: 8,  folk: 6 },
-    chat:   { knows: 5, memory: 4,  folk: 0 },
-    board:  { knows: 6, memory: 6,  folk: 0 }
+    all:    { knows: 0, gossip: 0, memory: 0,  folk: 0 },
+    player: { knows: 0, gossip: 0, memory: 12, folk: 0 },
+    intent: { knows: 6, gossip: 2, memory: 8,  folk: 6 },
+    chat:   { knows: 5, gossip: 3, memory: 4,  folk: 0 },
+    board:  { knows: 6, gossip: 2, memory: 6,  folk: 0 }
   };
   const TILL = 8;                 // how many recent till entries to include
   const SIGHT = 26;               // tiles — range for folk() to consider someone visible
@@ -81,10 +83,18 @@ LG.view = (function () {
         const f = p.facts[id];
         if (!f) return null;
         const src = when[id] || {};
-        return { id: id, text: ownVoice(n, mine[id] || f.text), plain: f.text,
+        return { id: id, text: mine[id] || (f.own && f.own[n.def.id]) || ownVoice(n, f.text),
+                 plain: f.text, gossip: LG.chain.isGossip(f),
                  revised: !!mine[id], at: src.at || null, from: src.from || null };
       })
       .filter(Boolean);
+  }
+
+  // A different few of the gossip each time, or a pair would only ever have the same thing to say.
+  function someKnown(n, t) {
+    const all = knows(n), talk = all.filter(f => f.gossip);
+    while (t.gossip && talk.length > t.gossip) talk.splice((Math.random() * talk.length) | 0, 1);
+    return firstOf(all.filter(f => !f.gossip), t.knows).concat(talk);
   }
 
   // Who they can see, and where, so "Sanna has the cards" can be acted on.
@@ -149,7 +159,7 @@ LG.view = (function () {
       id: d.id, name: d.name, job: d.job, persona: d.persona,
       // Their errand's goal until their trade is done, then their ordinary work (r.settled).
       goal: (n.tradeDone && r.settled) ? r.settled : (r.goal || ''),
-      knows: firstOf(knows(n), t.knows),
+      knows: someKnown(n, t),
       memory: lastOf(n.memory || [], t.memory),
       here: where(n),
       when: LG.time.describe(),

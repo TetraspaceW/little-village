@@ -318,6 +318,28 @@ Each of these was a bug first:
   the village language, with its gloss blurred until clicked, like every gloss,
   because overhearing is a comprehension test.
 
+- **Gossip has its own allowance** (`TRIM.*.gossip` in `js/view.js`). It used to share
+  one limit with errand facts and came last, so whoever knew most of the errand, the
+  village gossip above all, never had any gossip in a conversation.
+- **Ties** (`LG.TIES`) are what's going on between two villagers. The two in one hold it
+  in their own words, or don't hold it because they don't know. They're laid over the
+  finished errand with separate randomness, so a seed still builds the same errand, and
+  they're left out of the old-save digest.
+- Overheard gossip is judged against the line and reaches the notebook. Overheard errand
+  facts don't: a lead still has to be told to you.
+
+## Wanting an answer first
+
+- The errand could be finished by tapping phrases and holding out items. Some holders
+  now want to be told something before they deal (`trade.ask`, from `LG.ASKS`), which no
+  phrase or gesture answers.
+- **Whether an answer will do is the villager's call.** Nothing in code checks it, and
+  they're told they have only the traveller's word, so a lie works if it's
+  understood. It's then something the traveller said, and travels as that.
+- One asker per village always asks after a neighbour they have a tie with, so gossip is
+  worth having. An invented answer works too, so no errand depends on finding any.
+- Above beginner the phrase tray keeps only what gets nothing done (`basic`).
+
 ## Noticeboard
 
 - It's not scripted. A villager who chooses to visit the board is asked whether they

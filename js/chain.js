@@ -61,6 +61,59 @@ LG.chain = (function () {
       'so beyond that you are happy to stop and talk, and you pass on what you have heard.';
   }
 
+  // Facts about the villagers themselves rather than the errand.
+  function isGossip(f) { return !!f && (f.type === 'opinion' || f.type === 'tie'); }
+
+  /* What's going on between the villagers, and who in the errand wants to be
+     told something before they deal. Laid over a finished plan with its own
+     randomness, so a seed still builds the errand it always did. */
+  const TIE_COUNT = 5;
+  function addTies(plan, seed) {
+    const rnd = mulberry32(hashSeed(seed + '#ties'));
+    const nameOf = id => LG.NPCS.find(n => n.id === id).name;
+    const gossip = LG.NPCS.find(n => n.prefers === 'gossip');
+    // The child tells these; she isn't in them.
+    const grown = LG.NPCS.filter(n => n !== gossip).map(n => n.id);
+
+    /* Not the client, who has been asking everyone, nor the shop, which
+       sells to anybody. The first always asks after a neighbour. */
+    const wary = shuffled(plan.links.filter(lk => lk.i > 0 && lk.npcId !== (gossip || {}).id &&
+      (LG.NPCS.find(n => n.id === lk.npcId) || {}).prefers !== 'shop'), rnd);
+    const asker = wary.length ? wary[0].npcId : null;
+
+    let fid = Object.keys(plan.facts).length, about = null;
+    const paired = {};
+    shuffled(LG.TIES, rnd).slice(0, TIE_COUNT).forEach((t, i) => {
+      let two;
+      do {
+        two = shuffled(grown, rnd).slice(0, 2);
+        // Whoever the asker asks after, there is something to hear about.
+        if (i === 0 && asker && two.indexOf(asker) === -1) two[(rnd() * 2) | 0] = asker;
+      } while (paired[two.slice().sort().join()]);
+      paired[two.slice().sort().join()] = true;
+      if (i === 0 && asker) about = two.find(id => id !== asker);
+
+      const fill = s => s.replace(/\{a\}/g, nameOf(two[0])).replace(/\{b\}/g, nameOf(two[1]));
+      const id = 'f' + (fid++), own = {}, holders = {};
+      if (t.a) { own[two[0]] = fill(t.a); holders[two[0]] = true; }
+      if (t.b) { own[two[1]] = fill(t.b); holders[two[1]] = true; }
+      shuffled(grown.filter(x => two.indexOf(x) === -1), rnd).slice(0, 2)
+        .forEach(x => { holders[x] = true; });
+      if (gossip) holders[gossip.id] = true;
+      plan.facts[id] = { id, text: fill(t.text), own, holders, type: 'tie' };
+      Object.keys(holders).forEach(x => plan.npcFacts[x].push(id));
+    });
+
+    wary.forEach((lk, i) => {
+      if (i > 0 && rnd() < 0.5) return;
+      const kind = i === 0 ? 'news' : pick(['who', 'why', 'sent'], rnd);
+      const deal = plan.roles[lk.npcId].trade;
+      deal.ask = LG.ASKS[kind].replace('{about}', nameOf(about));
+      deal.hint = deal.hint.replace(/^Once /, 'Once you have had an answer to that, and ');
+    });
+    return plan;
+  }
+
   /* ---------------------------------------------------------- the build */
   function attempt(opts) {
     const level = LG.LEVELS[opts.level] || LG.LEVELS.beginner;
@@ -299,10 +352,10 @@ LG.chain = (function () {
     for (let tries = 0; tries < 40; tries++) {
       const plan = attempt(tries === 0 ? opts
         : Object.assign({}, opts, { seed: (opts.seed || makeSeed()) + '~' + tries }));
-      if (validate(plan)) return plan;
+      if (validate(plan)) return addTies(plan, plan.seed);
     }
     throw new Error('could not build a solvable errand chain');
   }
 
-  return { generate, makeSeed, validate, plainGoal };
+  return { generate, makeSeed, validate, plainGoal, isGossip };
 })();

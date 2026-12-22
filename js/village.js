@@ -100,7 +100,7 @@ LG.village = (function () {
      collected and a link's trade done, so nothing is stored to go stale. */
   function factSpent(id) {
     const f = plan && plan.facts[id];
-    if (!f || f.type === 'opinion') return false;      // an opinion is never spent
+    if (!f || LG.chain.isGossip(f)) return false;      // gossip is never spent
     if (f.type === 'where') return haveTerminal();
     if (typeof f.link === 'number' && f.link >= 0) {
       const lk = plan.links[f.link];

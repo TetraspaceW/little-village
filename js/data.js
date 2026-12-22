@@ -148,17 +148,17 @@ LG.TASHKEEL = [
 
 LG.LEVELS = {
   beginner: {
-    label: 'Beginner (A1)', spread: 2, taper: 0, gossip: 1, deliver: false, speed: 0.75,
+    label: 'Beginner (A1)', spread: 2, taper: 0, gossip: 1, deliver: false, phrases: 'all', speed: 0.75,
     register: 'Short sentences built from the most common everyday words. No idiom, no slang, no dialect colour.',
     prompt: 'Speak the way a kind native speaker speaks to someone on their first day — someone with a few hundred words, picking the rest up from what is in front of them: short, complete sentences built from the most common everyday words, about the here and now. One idea to a sentence, in the plainest construction your language has for it. No idioms, no slang, nothing literary.'
   },
   intermediate: {
-    label: 'Intermediate (A2–B1)', spread: 1, taper: 1, gossip: 0.5, deliver: true, speed: 0.85,
+    label: 'Intermediate (A2–B1)', spread: 1, taper: 1, gossip: 0.5, deliver: true, phrases: 'basic', speed: 0.85,
     register: 'Ordinary everyday speech in plain words. Go light on idiom; nothing literary or obscure.',
     prompt: 'Speak simply but easily, the way you would to someone who can hold a conversation but still gropes for words. Everyday vocabulary, ordinary sentence structures, whatever the sentence actually needs to be correct. Go light on idiom and avoid rare or literary words.'
   },
   advanced: {
-    label: 'Advanced (B2+)', spread: 0.5, taper: 1, gossip: 0, deliver: true, speed: 0.95,
+    label: 'Advanced (B2+)', spread: 0.5, taper: 1, gossip: 0, deliver: true, phrases: 'basic', speed: 0.95,
     register: '',                        // two natives; they talk as they talk
     prompt: 'Speak exactly as you would to another native — full range, including idiom, colloquialism and whatever regional flavour you have.'
   }
@@ -1469,6 +1469,49 @@ LG.OPINIONS = [
   'sings badly but sings anyway'
 ];
 
+/* What is going on between two villagers. `text` is how anybody else tells
+   it; `a` and `b` are how the two of them hold it themselves, and one left
+   out doesn't know. The child is never in one (see addTies in chain.js), and
+   nothing in one is an item, or it would read as a lead. */
+LG.TIES = [
+  { text: '{a} broke {b}\'s wheelbarrow and has not owned up to it.',
+    a: 'You broke {b}\'s wheelbarrow and have not owned up to it.' },
+  { text: '{a} and {b} have not spoken properly since the harvest supper.',
+    a: 'You and {b} have not spoken properly since the harvest supper.',
+    b: 'You and {a} have not spoken properly since the harvest supper.' },
+  { text: '{a} lost a bet to {b} and keeps finding reasons not to pay.',
+    a: 'You lost a bet to {b} and keep finding reasons not to pay.',
+    b: '{a} lost a bet to you and keeps finding reasons not to pay.' },
+  { text: '{a} told everyone that {b}\'s prize marrow was bought at the market.',
+    a: 'You told everyone that {b}\'s prize marrow was bought at the market.',
+    b: 'Somebody has been saying your prize marrow was bought at the market.' },
+  { text: '{a} has been moving the fence a little further onto {b}\'s land every spring.',
+    a: 'You have been moving the fence a little further onto {b}\'s land every spring.' },
+  { text: '{a} is learning to dance in secret, and {b} is the one teaching it.',
+    a: 'You are learning to dance in secret, and {b} is teaching you.',
+    b: 'You are teaching {a} to dance, and it is meant to be a secret.' },
+  { text: '{a} is passing off {b}\'s dumpling recipe as an old family one.',
+    a: 'You are passing off {b}\'s dumpling recipe as an old family one.' },
+  { text: '{a} mended {b}\'s roof in the night and will not say so.',
+    a: 'You mended {b}\'s roof in the night and have not said so.',
+    b: 'Somebody mended your roof in the night, and you do not know who.' },
+  { text: '{a} read {b}\'s diary and wishes they had not.',
+    a: 'You read {b}\'s diary and wish you had not.' },
+  { text: '{a} wants to leave the village, and only {b} has been told.',
+    a: 'You want to leave the village, and have told only {b}.',
+    b: '{a} wants to leave the village, and has told only you.' }
+];
+
+/* What a villager in the errand wants to hear before their thing changes
+   hands. It takes words: holding the right item out doesn't answer it. The
+   answer needn't be true. `{about}` is a neighbour. */
+LG.ASKS = {
+  who:  'You do not know this traveller. Before anything changes hands you want to know who they are and what brought them to the village.',
+  why:  'Before anything changes hands you want to know what the traveller is going to do with it.',
+  sent: 'Before anything changes hands you want to know who sent the traveller to you, and why that person did not come themselves.',
+  news: 'Before anything changes hands you want to hear what people are saying about {about}. You have not liked to ask around yourself.'
+};
+
 /* ----------------------------------------------------------- villagers
    Static identity data only — name, job, appearance, base stock. What
    each villager wants, knows, and will trade in a given playthrough is
@@ -1630,9 +1673,13 @@ LG.CHATTER = {
    Unlike LG.TXN's Arabic (which avoids gendering the player), these use
    the masculine second-person form and leave it there, matching the
    ordinary convention of a phrasebook (rather than a public notice, which
-   avoids assuming who's reading it). */
+   avoids assuming who's reading it).
+
+   `basic` ones keep a conversation going without getting anything done in
+   it. They're all that's offered above beginner (LG.LEVELS.phrases), where
+   asking for something means writing it. */
 LG.PHRASES = [
-  { en: 'Hello!', ru: 'Привет!', zh: '你好！', fr: 'Bonjour !', es: '¡Hola!', ja: 'こんにちは！', ar: 'مرحباً!', pl: 'Cześć!', tok: 'toki!' },
+  { basic: true, en: 'Hello!', ru: 'Привет!', zh: '你好！', fr: 'Bonjour !', es: '¡Hola!', ja: 'こんにちは！', ar: 'مرحباً!', pl: 'Cześć!', tok: 'toki!' },
   { en: 'Who are you?', ru: 'Кто ты?', zh: '你是谁？', fr: 'Qui es-tu ?', es: '¿Quién eres?', ja: 'あなたはだれですか？', ar: 'من أنت؟', pl: 'Kim jesteś?', tok: 'sina jan seme?' },
   {
     en: 'What is your name?', ru: 'Как тебя зовут?', zh: '你叫什么名字？',
@@ -1663,10 +1710,10 @@ LG.PHRASES = [
   },
   { en: 'Here you go.', ru: 'Вот, держи.', zh: '给你。', fr: 'Tiens.', es: 'Toma.', ja: 'はい、どうぞ。', ar: 'تفضل.', pl: 'Proszę.', tok: 'ni li tawa sina.' },
   { en: 'How much does it cost?', ru: 'Сколько это стоит?', zh: '这个多少钱？', fr: 'Ça coûte combien ?', es: '¿Cuánto cuesta?', ja: 'いくらですか？', ar: 'كم يكلف؟', pl: 'Ile to kosztuje?', tok: 'ni li mani seme?' },
-  { en: 'Thank you!', ru: 'Спасибо!', zh: '谢谢！', fr: 'Merci !', es: '¡Gracias!', ja: 'ありがとう！', ar: 'شكراً!', pl: 'Dziękuję!', tok: 'pona!' },
-  { en: "I don't understand.", ru: 'Я не понимаю.', zh: '我不明白。', fr: 'Je ne comprends pas.', es: 'No entiendo.', ja: 'わかりません。', ar: 'لا أفهم.', pl: 'Nie rozumiem.', tok: 'mi sona ala.' },
+  { basic: true, en: 'Thank you!', ru: 'Спасибо!', zh: '谢谢！', fr: 'Merci !', es: '¡Gracias!', ja: 'ありがとう！', ar: 'شكراً!', pl: 'Dziękuję!', tok: 'pona!' },
+  { basic: true, en: "I don't understand.", ru: 'Я не понимаю.', zh: '我不明白。', fr: 'Je ne comprends pas.', es: 'No entiendo.', ja: 'わかりません。', ar: 'لا أفهم.', pl: 'Nie rozumiem.', tok: 'mi sona ala.' },
   {
-    en: 'Say that again, slowly.', ru: 'Повтори, медленно.', zh: '请再说一遍，慢一点。', fr: 'Répète, lentement.', es: 'Repite, despacio.', ja: 'もう一度、ゆっくり言ってください。',
+    basic: true, en: 'Say that again, slowly.', ru: 'Повтори, медленно.', zh: '请再说一遍，慢一点。', fr: 'Répète, lentement.', es: 'Repite, despacio.', ja: 'もう一度、ゆっくり言ってください。',
     jaRuby: 'もう<ruby>一度<rt>いちど</rt></ruby>、ゆっくり<ruby>言<rt>い</rt></ruby>ってください。',
     ar: 'قل ذلك مرة أخرى، ببطء.', pl: 'Powtórz to, powoli.', tok: 'o toki sin kepeken tenpo suli.'
   }

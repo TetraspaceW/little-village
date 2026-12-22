@@ -196,6 +196,8 @@ LG.dialogue = (function () {
       volatile.push('You will give in return: ' + (trade.gives === 'coins'
         ? coins(trade.givesCount)
         : LG.itemSaid(trade.gives, s.lang)) + '.');
+      // Something they want to be told first; the hint is worded to come after it.
+      if (trade.ask) volatile.push(trade.ask + ' A few words are enough if you can follow them. You have only the traveller\'s word for what they tell you.');
       volatile.push(trade.hint);
     }
     /* A finished deal is stated as finished; left out, the villager tried
@@ -314,7 +316,8 @@ LG.dialogue = (function () {
     }
     if (trade) {
       stable.push('Set "action" to "trade" at the moment you actually hand over ' + (trade.gives === 'coins' ? 'the coins' : LG.itemSaid(trade.gives, s.lang)) + ', and not before.');
-      stable.push('Someone holding an object out to you is a gesture you understand without words — but a gesture is not yet a bargain. If it is not clear what the two of you are exchanging, ask them before you take it. Once the exchange is plain to you both, take it and hand yours over in the same breath.');
+      stable.push('Someone holding an object out to you is a gesture you understand without words — but a gesture is not yet a bargain. If it is not clear what the two of you are exchanging, ask them before you take it. Once the exchange is plain to you both' +
+        (trade.ask ? ' and they have told you what you wanted to know' : '') + ', take it and hand yours over in the same breath.');
     }
     // Every field required, the optional ones nullable: what the prompt says, and what strict mode wants.
     const props = {}, required = [];
@@ -480,7 +483,8 @@ LG.dialogue = (function () {
   function renderPhrases() {
     const s = LG.config.settings;
     el.dlgPhrases.innerHTML = '';
-    LG.PHRASES.forEach(p => {
+    const all = (LG.LEVELS[s.level] || {}).phrases !== 'basic';
+    LG.PHRASES.filter(p => all || p.basic).forEach(p => {
       const b = document.createElement('button');
       b.className = 'chip';
       if (s.lang === 'ja' && p.jaRuby) { b.innerHTML = rubyHTML(p.jaRuby); b.classList.add('has-ruby'); }
@@ -785,7 +789,7 @@ LG.dialogue = (function () {
     const plan = LG.village.plan;
     const claimed = reply.revealed
       .map(id => String(id).replace(/[^\w]/g, ''))
-      .filter(id => plan.facts[id] && npc.facts.indexOf(id) !== -1 && !LG.ledger.hasNote(id));
+      .filter(id => plan.facts[id] && npc.facts.indexOf(id) !== -1 && !LG.ledger.hasHeard(id));
     if (!claimed.length) return;
     const candidates = claimed.map(id => ({ id, text: plan.facts[id].text }));
     try {
@@ -884,6 +888,7 @@ LG.dialogue = (function () {
         if (LG.village.canOverhear(a, b)) {
           const ruby = (L.furigana && plain !== turn.say) ? turn.say : null;
           LG.ledger.logSpeech(LG.actors.displayName(me), plain, ruby, turn.roman, turn.translation);
+          pending.push(catchGossip(me, vMe, plain, ruby, turn.translation));   // deliberately not awaited
         }
         await sleep(turnHold);
       }
@@ -897,6 +902,22 @@ LG.dialogue = (function () {
 
     // What each takes away is worked out from what was actually said.
     if (transcript.length >= 2 && ctx.a && ctx.b) remember(a, b, transcript, ctx);
+  }
+
+  /* Gossip said within the player's earshot is theirs, checked against the
+     line like anything told to them directly. The errand isn't: a lead still
+     has to be told to you. */
+  async function catchGossip(me, view, spoken, ruby, translation) {
+    const plan = LG.village.plan;
+    const candidates = (view.knows || [])
+      .filter(f => f.gossip && !LG.ledger.hasHeard(f.id))
+      .map(f => ({ id: f.id, text: f.plain }));
+    if (!candidates.length) return;
+    try {
+      const confirmed = await LG.llm.judge(LG.config.llm(), spoken, translation, candidates, me.def.name);
+      if (LG.village.plan !== plan) return;            // a new village since
+      confirmed.forEach(id => LG.ledger.learn(id, me, spoken, ruby));
+    } catch (e) { /* missed it */ }
   }
 
   function remember(a, b, transcript, ctx) {

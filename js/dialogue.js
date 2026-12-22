@@ -77,7 +77,7 @@ LG.dialogue = (function () {
     volatile.push('You are ' + v.here + '.');
     sep(volatile);
     volatile.push('# The player');
-    volatile.push('A traveller visiting the village.');
+    volatile.push('A traveller visiting the village.' + (npc.history.length ? '' : ' You have not spoken to them before.'));
     const worn = LG.pockets.wornList();
     if (worn) volatile.push('They are wearing: ' + worn + ' — you can see it on them.');
     const lit = LG.pockets.litList();
@@ -114,7 +114,7 @@ LG.dialogue = (function () {
       if (v.trade.stock.length) {
         volatile.push('In your hands right now, bought off the traveller: ' +
           v.trade.stock.map(it => LG.itemSaid(it.id, s.lang) + (it.n > 1 ? ' \u00d7' + it.n : '')).join(', ') +
-          '. You have these; you can say so, and sell them on if you like.');
+          '. These are yours now.');
       }
       volatile.push('These are yours to sell. The price is what you usually ask, not a rule:');
       v.trade.sells.forEach(w => volatile.push('- ' + LG.itemSaid(w.i, s.lang) + ' — ' + coins(w.p) + ' [' + w.i + ']'));
@@ -144,9 +144,9 @@ LG.dialogue = (function () {
       }
       volatile.push('The traveller has ' + coins(LG.ledger.count('coins')) + ' on them.');
 
-      volatile.push('Offer your goods the way you would to any customer, and haggle if it suits you.');
+      volatile.push('What you ask, what you settle for and who you sell to are up to you.');
       // Coins pay for what hasn't been handed over yet; the till says what has.
-      volatile.push('If the traveller holds out their coins, that is them paying you for something you have not handed over yet — take the money and hand the goods over in the same breath. Something the record already shows you were paid for is not being bought a second time.');
+      volatile.push('If the traveller holds out their coins, that is them offering to pay for something you have not handed over yet. If you sell it, the money and the goods change hands in the same breath. Something the record already shows you were paid for is not being bought a second time.');
       volatile.push('Two things at once is still one sale: put both tags in "item" and the total in "price". Only list what you are actually handing over this turn.');
       /* Stock is a prior, not a manifest: anything without a tag above
          that their trade would plausibly have is theirs to sell under a
@@ -190,10 +190,10 @@ LG.dialogue = (function () {
     if (trade) {
       sep(volatile);
       volatile.push('# Your deal');
-      volatile.push('You want: ' + (trade.wants === 'coins'
+      volatile.push('What you want: ' + (trade.wants === 'coins'
         ? coins(trade.wantsCount)
         : LG.itemSaid(trade.wants, s.lang)) + '.');
-      volatile.push('You will give in return: ' + (trade.gives === 'coins'
+      volatile.push('What you have to give for it: ' + (trade.gives === 'coins'
         ? coins(trade.givesCount)
         : LG.itemSaid(trade.gives, s.lang)) + '.');
       volatile.push(trade.hint);
@@ -314,7 +314,7 @@ LG.dialogue = (function () {
     }
     if (trade) {
       stable.push('Set "action" to "trade" at the moment you actually hand over ' + (trade.gives === 'coins' ? 'the coins' : LG.itemSaid(trade.gives, s.lang)) + ', and not before.');
-      stable.push('Someone holding an object out to you is a gesture you understand without words — but a gesture is not yet a bargain. If it is not clear what the two of you are exchanging, ask them before you take it. Once the exchange is plain to you both, take it and hand yours over in the same breath.');
+      stable.push('Someone holding an object out to you is a gesture you understand without words — but a gesture is not yet a bargain. If it is not clear what the two of you are exchanging, ask them before you take it. Once you have both agreed, take it and hand yours over in the same breath.');
     }
     // Every field required, the optional ones nullable: what the prompt says, and what strict mode wants.
     const props = {}, required = [];
@@ -480,7 +480,8 @@ LG.dialogue = (function () {
   function renderPhrases() {
     const s = LG.config.settings;
     el.dlgPhrases.innerHTML = '';
-    LG.PHRASES.forEach(p => {
+    const all = (LG.LEVELS[s.level] || {}).phrases !== 'basic';
+    LG.PHRASES.filter(p => all || p.basic).forEach(p => {
       const b = document.createElement('button');
       b.className = 'chip';
       if (s.lang === 'ja' && p.jaRuby) { b.innerHTML = rubyHTML(p.jaRuby); b.classList.add('has-ruby'); }
@@ -785,7 +786,7 @@ LG.dialogue = (function () {
     const plan = LG.village.plan;
     const claimed = reply.revealed
       .map(id => String(id).replace(/[^\w]/g, ''))
-      .filter(id => plan.facts[id] && npc.facts.indexOf(id) !== -1 && !LG.ledger.hasNote(id));
+      .filter(id => plan.facts[id] && npc.facts.indexOf(id) !== -1 && !LG.ledger.hasHeard(id));
     if (!claimed.length) return;
     const candidates = claimed.map(id => ({ id, text: plan.facts[id].text }));
     try {
@@ -884,6 +885,7 @@ LG.dialogue = (function () {
         if (LG.village.canOverhear(a, b)) {
           const ruby = (L.furigana && plain !== turn.say) ? turn.say : null;
           LG.ledger.logSpeech(LG.actors.displayName(me), plain, ruby, turn.roman, turn.translation);
+          pending.push(catchGossip(me, vMe, plain, ruby, turn.translation));   // deliberately not awaited
         }
         await sleep(turnHold);
       }
@@ -897,6 +899,22 @@ LG.dialogue = (function () {
 
     // What each takes away is worked out from what was actually said.
     if (transcript.length >= 2 && ctx.a && ctx.b) remember(a, b, transcript, ctx);
+  }
+
+  /* Gossip said within the player's earshot is theirs, checked against the
+     line like anything told to them directly. The errand isn't: a lead still
+     has to be told to you. */
+  async function catchGossip(me, view, spoken, ruby, translation) {
+    const plan = LG.village.plan;
+    const candidates = (view.knows || [])
+      .filter(f => f.gossip && !LG.ledger.hasHeard(f.id))
+      .map(f => ({ id: f.id, text: f.plain }));
+    if (!candidates.length) return;
+    try {
+      const confirmed = await LG.llm.judge(LG.config.llm(), spoken, translation, candidates, me.def.name);
+      if (LG.village.plan !== plan) return;            // a new village since
+      confirmed.forEach(id => LG.ledger.learn(id, me, spoken, ruby));
+    } catch (e) { /* missed it */ }
   }
 
   function remember(a, b, transcript, ctx) {

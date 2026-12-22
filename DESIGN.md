@@ -318,6 +318,39 @@ Each of these was a bug first:
   the village language, with its gloss blurred until clicked, like every gloss,
   because overhearing is a comprehension test.
 
+- **Gossip is never trimmed** from what a villager knows (`js/view.js`). It used to share
+  one limit with errand facts and came last, so whoever knew most of the errand, the
+  village gossip above all, never had any in a conversation. Which of it to bring up is
+  their choice, not a random draw.
+- **Ties** (`LG.TIES`) are things that happened between two villagers, and how they'd come
+  to feel about it before the game began. What they do about it is theirs. The two in one hold it
+  in their own words, or don't hold it because they don't know. They're laid over the
+  finished errand with separate randomness, so a seed still builds the same errand, and
+  they're left out of the old-save digest.
+- Overheard gossip is judged against the line and reaches the notebook. Overheard errand
+  facts don't: a lead still has to be told to you.
+
+## Parting with things
+
+- **The villagers' minds are the model's.** The game supplies what happened, what they
+  hold and what they've been told. What they feel, suspect, ask and decide is theirs.
+- **They can start with thoughts.** An opinion, a grudge or a regret from before the game
+  began is backstory, like a persona: they came to it themselves, earlier. The line is
+  at the present. The game doesn't write how they react to the traveller, what they make
+  of news, or what they do next, and they can change their mind about what they started
+  with.
+- Holders used to be told to say their price plainly and to hand the thing over once it
+  was offered, so there was nobody to persuade. The deal now says the thing is theirs and
+  up to them. Tried and removed: assigning each one a question the traveller had to
+  answer, which scripted the suspicion too.
+- The same goes for every goal in `js/chain.js`: circumstances and reasons, with no
+  moods, manners or orders ("you are worried", "you mention it to anyone who will
+  listen", "take it and give them…"). Two constraints stay because the game imposes
+  them: an errand item's price is fixed, since a trade takes exactly that many coins,
+  and villagers can't fetch things themselves.
+- So a holder can refuse, and code doesn't overrule them.
+- Above beginner the phrase tray keeps only what gets nothing done (`basic`).
+
 ## Noticeboard
 
 - It's not scripted. A villager who chooses to visit the board is asked whether they

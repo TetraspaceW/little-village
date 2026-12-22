@@ -189,13 +189,57 @@ ok(opinionsChecked > 0, 'the village has opinions to check at all');
 section('the three callers get the amounts they asked for');
 for (const n of npcs) {
   const i = LG.view.of(n, 'intent'), c = LG.view.of(n, 'chat'), p = LG.view.of(n, 'player');
-  ok(i.knows.length <= LG.view.TRIM.intent.knows, n.def.name + ': intent knows trimmed');
+  ok(i.knows.filter(f => !f.gossip).length <= LG.view.TRIM.intent.knows, n.def.name + ': intent knows trimmed');
   ok(i.memory.length <= LG.view.TRIM.intent.memory, n.def.name + ': intent memory trimmed');
   ok(i.folk.length <= LG.view.TRIM.intent.folk, n.def.name + ': intent folk trimmed');
-  ok(c.knows.length <= LG.view.TRIM.chat.knows, n.def.name + ': chat knows trimmed');
+  ok(c.knows.filter(f => !f.gossip).length <= LG.view.TRIM.chat.knows, n.def.name + ': chat knows trimmed');
+  ok(c.knows.filter(f => f.gossip).length ===
+     p.knows.filter(f => f.gossip).length,
+     n.def.name + ': however much of the errand they know, all their gossip is to hand');
   ok(c.memory.length <= LG.view.TRIM.chat.memory, n.def.name + ': chat memory trimmed');
   ok(p.knows.length === n.facts.length,
      n.def.name + ': the player-facing prompt lists every fact, so every tag is nameable');
+}
+
+section('what has happened between two villagers');
+for (let i = 0; i < 60; i++) {
+  const level = ['beginner', 'intermediate', 'advanced'][i % 3];
+  const p = LG.chain.generate({ level, seed: 'ties-' + i });
+  const ties = Object.keys(p.facts).map(id => p.facts[id]).filter(f => f.type === 'tie');
+  ok(ties.length === 5, p.seed + ': has its ties');
+  ties.forEach(f => {
+    ok(!/[{}]|undefined/.test(f.text + Object.values(f.own).join()), p.seed + ': every name is filled in');
+    ok(!/Petra/.test(f.text), p.seed + ': the child is in none of them');
+    ok(p.npcFacts.petra.indexOf(f.id) !== -1, p.seed + ': and has heard all of them');
+    // Whoever is in one either holds it in their own words or doesn't know.
+    LG.NPCS.filter(n => f.text.indexOf(n.name) !== -1).forEach(n =>
+      ok(!!f.holders[n.id] === !!f.own[n.id], p.seed + ': ' + n.name + ' holds it as their own or not at all'));
+  });
+  p.links.forEach(lk => ok(/up to you/.test(p.roles[lk.npcId].trade.hint),
+     p.seed + ': whoever holds a thing decides about it'));
+}
+for (const n of npcs) {
+  const goals = [LG.chain.plainGoal(n.def.id), (plan.roles[n.def.id] || {}).goal];
+  ok(!goals.some(g => /you are (worried|happy)|more than anything|perfectly polite|you ask everyone|take it and/i.test(g)),
+     n.def.name + ': is told their circumstances, not how to feel or act');
+}
+for (const t of LG.TIES) {
+  const hit = Object.keys(LG.ITEMS).map(k => LG.ITEMS[k].en)
+    .find(en => new RegExp('\\b' + en + 's?\\b', 'i').test(t.text));
+  ok(!hit, 'no tie mentions an item (' + hit + '): ' + t.text);
+}
+
+section('the phrases on offer');
+{
+  const was = LG.config.settings.level, tray = sandbox.document.getElementById('dlgPhrases');
+  const offered = level => {
+    LG.config.settings.level = level; tray.children.length = 0;
+    LG.dialogue.open(npcs[0]); LG.dialogue.close();
+    return tray.children.length;
+  };
+  ok(offered('beginner') === LG.PHRASES.length, 'a beginner gets the whole phrasebook');
+  ok(offered('intermediate') === LG.PHRASES.filter(p => p.basic).length, 'above that, only what keeps a conversation going');
+  LG.config.settings.level = was;
 }
 
 section('the prompt the player meets');
@@ -1688,7 +1732,7 @@ section('an opinion is never spent');
   if (op) ok(LG.village.factSpent(op) === false, 'and no amount of trading settles one');
 }
 
-section('an opinion never reaches the notebook');
+section('gossip is kept apart from the errand');
 {
   const g = LG.game;
   const op = Object.keys(plan.facts).find(id => plan.facts[id].type === 'opinion');
@@ -1697,8 +1741,12 @@ section('an opinion never reaches the notebook');
   if (op && holder) {
     LG.ledger.state.notes = [];
     LG.ledger.learn(op, holder, 'told about it');
-    ok(!LG.ledger.hasNote(op), 'gossip does not get written down');
-    ok(LG.ledger.state.notes.length === 0, 'the notebook stays a list of the errand, not the village talking');
+    ok(!LG.ledger.hasNote(op) && LG.ledger.state.notes.length === 0, 'gossip is not one of the errand\'s notes');
+    ok(LG.ledger.hasHeard(op) && LG.ledger.state.gossip.length === 1, 'it goes in a list of its own');
+    LG.ledger.learn(op, holder, 'told about it again');
+    ok(LG.ledger.state.gossip.length === 1, 'once');
+    const back = LG.save.snapshot();
+    ok(back.gossip.length === 1 && back.gossip[0].id === op, 'and the save carries it');
   }
 }
 

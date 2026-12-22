@@ -25,7 +25,7 @@ LG.ledger = (function () {
   const settings = LG.config.settings, C = LG.config;
   const { escapeHTML, rubyHTML } = LG.text;
 
-  const state = { inv: {}, worn: {}, lit: {}, out: {}, tipsy: 0, notes: [], deeds: [], won: false, board: [] };
+  const state = { inv: {}, worn: {}, lit: {}, out: {}, tipsy: 0, notes: [], gossip: [], deeds: [], won: false, board: [] };
   const logLines = [];
   let plan = null;
   let isSpent = () => false;
@@ -37,7 +37,7 @@ LG.ledger = (function () {
     isSpent = spent || (() => false);
     state.inv = { coins: 10 };          // a little money to be going on with
     state.worn = {}; state.lit = {}; state.out = {}; state.tipsy = 0;
-    state.notes = []; state.deeds = []; state.won = false; state.board = [];
+    state.notes = []; state.gossip = []; state.deeds = []; state.won = false; state.board = [];
     logLines.length = 0;
   }
 
@@ -106,19 +106,21 @@ LG.ledger = (function () {
      player — villagers self-report which facts they revealed, and those
      reports are recorded here (see `learn` below).
 
-     Not every learnable fact belongs here, though: `opinion` facts (the
-     gossip chain.js generates so villagers have something to talk
-     about) are real, checkable, learnable facts just like errand facts,
-     but they aren't part of the errand. Including them would turn the
-     one page meant to say "what to do next" into something the player
-     has to sift through for the facts that actually matter. */
+     Gossip (opinions, and what's between two villagers) is learned the
+     same way but isn't part of the errand, so it's kept in a list of its
+     own under a heading of its own. Mixed in, the player would have to
+     sift the page that says what to do next. */
   function hasNote(factId) {
     return state.notes.some(n => n.id === factId);
   }
+  // Either list: whether there's anything new in being told this.
+  function hasHeard(factId) {
+    return hasNote(factId) || state.gossip.some(n => n.id === factId);
+  }
   function learn(factId, fromNpc, note, ruby) {
     if (!plan || !plan.facts[factId]) return;
-    if (plan.facts[factId].type === 'opinion') return;   // gossip, not the errand
-    if (hasNote(factId)) return;
+    if (hasHeard(factId)) return;
+    const gossip = LG.chain.isGossip(plan.facts[factId]);
     if (fromNpc && fromNpc.facts.indexOf(factId) === -1) return;   // they can't tell you what they don't know
     /* A note records only that the player was told something — not
        whether it's still actionable. That state was previously cached
@@ -127,9 +129,9 @@ LG.ledger = (function () {
        the player's inventory. `isSpent` (see render) now reads that
        status live from current game state at render time instead, so
        there's no cached flag that can be wrong. */
-    state.notes.push({ id: factId, text: note || plan.facts[factId].text,
+    (gossip ? state.gossip : state.notes).push({ id: factId, text: note || plan.facts[factId].text,
                        ruby: ruby || null });
-    log('📓 ' + (note || plan.facts[factId].text));
+    log((gossip ? '🤫 ' : '📓 ') + (note || plan.facts[factId].text));
     render();
   }
 
@@ -188,21 +190,23 @@ LG.ledger = (function () {
     });
 
     const nb = document.getElementById('notebook');
+    const row = n => {
+      const heard = (n.ruby && L.furigana) ? rubyHTML(n.ruby) : escapeHTML(n.text);
+      const gloss = plan.facts[n.id].text;
+      const done = isSpent(n.id);            // read off the world, never stored
+      return '<div class="q' + (done ? ' done' : '') + '"><span class="heard" lang="' +
+             L.tag + '"' + (L.furigana && n.ruby ? ' style="line-height:2"' : '') +
+             '>' + (done ? '\u2714 ' : '\u2022 ') + heard + '</span>' +
+             '<span class="gloss hidden-tr" lang="en" title="' + escapeHTML(gloss) + '">' +
+             escapeHTML(gloss) + '</span></div>';
+    };
     const rows = state.deeds.map(d => '<div class="q done">✔ ' + escapeHTML(d) + '</div>')
-      .concat(state.notes.map(n => {
-        const heard = (n.ruby && L.furigana) ? rubyHTML(n.ruby) : escapeHTML(n.text);
-        const gloss = plan.facts[n.id].text;
-        const done = isSpent(n.id);            // read off the world, never stored
-        return '<div class="q' + (done ? ' done' : '') + '"><span class="heard" lang="' +
-               L.tag + '"' + (L.furigana && n.ruby ? ' style="line-height:2"' : '') +
-               '>' + (done ? '\u2714 ' : '\u2022 ') + heard + '</span>' +
-               '<span class="gloss hidden-tr" lang="en" title="' + escapeHTML(gloss) + '">' +
-               escapeHTML(gloss) + '</span></div>';
-      }));
-    nb.innerHTML = rows.length ? rows.join('')
-      : '<div class="q muted">Nothing yet. Try asking around!</div>';
+      .concat(state.notes.map(row));
+    nb.innerHTML = (rows.length ? rows.join('')
+      : '<div class="q muted">Nothing yet. Try asking around!</div>') +
+      (state.gossip.length ? '<div class="nb-head">Gossip</div>' + state.gossip.map(row).join('') : '');
   }
 
-  return { state, begin, count, give, take, inventoryList, hasNote, learn,
+  return { state, begin, count, give, take, inventoryList, hasNote, hasHeard, learn,
            log, logSpeech, txn, render, describeWith };
 })();

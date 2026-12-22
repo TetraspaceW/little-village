@@ -1089,8 +1089,9 @@ LG.llm = (function () {
      unconfirmed gets recorded. */
   async function judge(cfg, said, translation, candidates, who) {
     if (!candidates.length) return [];
+    // Named, since what they say of themselves is "I" in the line and a name in the fact.
     const state = [
-      "The speaker said: " + JSON.stringify(said),
+      (who || "The speaker") + " said: " + JSON.stringify(said),
       translation ? "In English, that is: " + JSON.stringify(translation) : null,
     ]
       .filter((x) => x !== null)

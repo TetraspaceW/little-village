@@ -47,7 +47,8 @@ Opening `index.html` directly (`file://`) will also suffice to run the game loca
   said; tap the conversation to put the keyboard down and bring them back. The
   page itself never scrolls under your finger.
 - Type in the villager's own language. The **Phrases** row suggests something
-  to start from; **Offer an item** holds an item out of your pockets instead
+  to start from (above beginner, only greetings, thanks and "I don't understand");
+  **Offer an item** holds an item out of your pockets instead
   of typing.
 - **Click or tap an item in Pockets** to use it: food is eaten and drink
   drunk (both used up), clothes and jewellery are put on, and clicking a worn
@@ -86,12 +87,20 @@ Opening `index.html` directly (`file://`) will also suffice to run the game loca
   into anything in it. Holding an item out to them works regardless of
   language, but doesn't complete a trade by itself — they still have to
   agree.
+- **Bluffing.** Whoever holds a thing decides whether you get it. The right item in
+  your hand may not settle it: they can ask who you are or what it's for, and
+  they have only your word for the answer.
+- **Gossip.** Each village has a handful of things going on between its
+  villagers: a wheelbarrow somebody broke and said nothing about, a diary somebody
+  read. Whoever it's about may not know. Villagers tell you and each
+  other, and what you hear, overhearing included, goes under its own heading in
+  the notebook.
 - **Notebook.** Starts empty. A fact only appears once a villager actually
   tells you it, in the language they told it to you in, with an English
   gloss underneath. Leads you've already followed show struck through.
 - **Names.** Nobody's name shows up on screen — the nametag, the dialogue
   panel, the log — until that villager has actually told it to you. Ask
-  *"What is your name?"* (in the Phrases row) and they will. Being told
+  *"What is your name?"* and they will. Being told
   about someone by a third party doesn't count; you have to hear it from
   them.
 - **Money.** You start with ¤10. A villager at their own counter, in daytime,

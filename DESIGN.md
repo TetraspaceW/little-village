@@ -322,8 +322,8 @@ Each of these was a bug first:
   one limit with errand facts and came last, so whoever knew most of the errand, the
   village gossip above all, never had any in a conversation. Which of it to bring up is
   their choice, not a random draw.
-- **Ties** (`LG.TIES`) are things that happened between two villagers, with no feelings
-  attached: what anyone makes of it is theirs. The two in one hold it
+- **Ties** (`LG.TIES`) are things that happened between two villagers, and how they'd come
+  to feel about it before the game began. What they do about it is theirs. The two in one hold it
   in their own words, or don't hold it because they don't know. They're laid over the
   finished errand with separate randomness, so a seed still builds the same errand, and
   they're left out of the old-save digest.

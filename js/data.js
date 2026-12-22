@@ -1469,38 +1469,39 @@ LG.OPINIONS = [
   'sings badly but sings anyway'
 ];
 
-/* What has happened between two villagers. `text` is how anybody else tells
+/* What has happened between two villagers, and how they had come to feel
+   about it before the traveller arrived. `text` is how anybody else tells
    it; `a` and `b` are how the two of them hold it themselves, and one left
-   out doesn't know. Only what happened: what anyone feels or does about it
-   is theirs. The child is never in one (see addTies in chain.js), and
-   nothing in one is an item, or it would read as a lead. */
+   out doesn't know. What they do about it now is theirs. The child is never
+   in one (see addTies in chain.js), and nothing in one is an item, or it
+   would read as a lead. */
 LG.TIES = [
-  { text: '{a} broke {b}\'s wheelbarrow and has not told {b}.',
-    a: 'You broke {b}\'s wheelbarrow and have not told {b}.' },
-  { text: '{a} and {b} had a shouting match at the harvest supper.',
-    a: 'You and {b} had a shouting match at the harvest supper.',
-    b: 'You and {a} had a shouting match at the harvest supper.' },
-  { text: '{a} lost a bet to {b} in the spring and has not paid.',
-    a: 'You lost a bet to {b} in the spring and have not paid.',
-    b: '{a} lost a bet to you in the spring and has not paid.' },
-  { text: '{a} told people that {b}\'s prize marrow was bought at the market.',
-    a: 'You told people that {b}\'s prize marrow was bought at the market.',
-    b: 'Somebody has been saying your prize marrow was bought at the market.' },
-  { text: '{a} has moved the fence a little further onto {b}\'s land every spring.',
-    a: 'You have moved the fence a little further onto {b}\'s land every spring.' },
-  { text: '{a} has been taking dancing lessons from {b} after dark.',
-    a: 'You have been taking dancing lessons from {b} after dark.',
-    b: 'You have been giving {a} dancing lessons after dark.' },
-  { text: '{a} is passing off {b}\'s dumpling recipe as an old family one.',
-    a: 'You are passing off {b}\'s dumpling recipe as an old family one.' },
-  { text: '{a} mended {b}\'s roof in the night and has not told {b}.',
-    a: 'You mended {b}\'s roof in the night and have not told {b}.',
-    b: 'Somebody mended your roof in the night, and you do not know who.' },
-  { text: '{a} read {b}\'s diary.',
-    a: 'You read {b}\'s diary.' },
-  { text: '{a} has applied for a job in the city, and told only {b}.',
-    a: 'You have applied for a job in the city, and told only {b}.',
-    b: '{a} has applied for a job in the city, and told only you.' }
+  { text: '{a} broke {b}\'s wheelbarrow, has not told {b}, and feels terrible about it.',
+    a: 'You broke {b}\'s wheelbarrow and have not told {b}. You feel terrible about it.' },
+  { text: '{a} and {b} had a shouting match at the harvest supper, and each thinks the other should apologise.',
+    a: 'You and {b} had a shouting match at the harvest supper. You think {b} should be the one to apologise.',
+    b: 'You and {a} had a shouting match at the harvest supper. You think {a} should be the one to apologise.' },
+  { text: '{a} lost a bet to {b} in the spring and has not paid, and {b} is sore about it.',
+    a: 'You lost a bet to {b} in the spring and have not paid. You think {b} cheated.',
+    b: '{a} lost a bet to you in the spring and has not paid. It is not the money, it is the principle.' },
+  { text: '{a} told people that {b}\'s prize marrow was bought at the market, out of envy.',
+    a: 'You told people that {b}\'s prize marrow was bought at the market. You were envious, and you are a little ashamed of it.',
+    b: 'Somebody has been saying your prize marrow was bought at the market. It hurt, because you grew it yourself.' },
+  { text: '{a} has moved the fence a little further onto {b}\'s land every spring, and is rather proud of it.',
+    a: 'You have moved the fence a little further onto {b}\'s land every spring. You are rather proud that {b} has not noticed.' },
+  { text: '{a} has been taking dancing lessons from {b} after dark, and is embarrassed about it.',
+    a: 'You have been taking dancing lessons from {b} after dark. You love it, and you would be mortified if people knew.',
+    b: 'You have been giving {a} dancing lessons after dark. {a} is hopeless at it, and you have grown fond of the evenings.' },
+  { text: '{a} is passing off {b}\'s dumpling recipe as an old family one, and has started to enjoy the praise.',
+    a: 'You are passing off {b}\'s dumpling recipe as an old family one. You enjoy the praise more than you should.' },
+  { text: '{a} mended {b}\'s roof in the night, has not told {b}, and is shy about it.',
+    a: 'You mended {b}\'s roof in the night and have not told {b}. You are glad you did it, and shy about being thanked.',
+    b: 'Somebody mended your roof in the night, and you do not know who. You were more touched than you can say.' },
+  { text: '{a} read {b}\'s diary and wishes it had stayed shut.',
+    a: 'You read {b}\'s diary, and you wish you had not.' },
+  { text: '{a} has applied for a job in the city, told only {b}, and feels guilty about leaving.',
+    a: 'You have applied for a job in the city, and told only {b}. You feel guilty about leaving.',
+    b: '{a} has applied for a job in the city, and told only you. You would miss {a} badly.' }
 ];
 
 /* ----------------------------------------------------------- villagers

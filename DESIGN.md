@@ -152,7 +152,8 @@ OpenRouter's decisions endpoint (`decisionPost`/`askDecisionModel` in `js/llm.js
   like *OPTIONAL* and *[] if none* were on every field except `say`, a third of replies
   came back as bare `{"say": …}`.
 - Support is per endpoint, looked up from OpenRouter's per-provider listing when a key
-  connects (at startup, on Save, or from `.env`) and cached. **Fail closed:** anything
+  connects (at startup, on Save, or from `.env`) and kept in the browser for a day
+  (`lg-lookups`; see Slow connections). **Fail closed:** anything
   unknown is treated as unsupported and gets prompt-based JSON plus repair, and a call
   refused for its schema is retried once without it.
 - The prompt's field list and the schema are rendered **from one array**. Every field is
@@ -202,6 +203,34 @@ OpenRouter's decisions endpoint (`decisionPost`/`askDecisionModel` in `js/llm.js
   ~1,863 for a reasoning model, on the same yes/no questions. Its tasks don't benefit
   from reasoning anyway.
 - The console narrates each villager in their own colour: decisions, arrivals, what they learned and from whom, and off-screen conversations.
+
+## Slow connections
+
+The game is meant to run on an old PC on a bad connection. Every rule here came from
+a mocked OpenRouter that answered slowly, stalled, or dropped (see "the wire" in
+`js/llm.js`; `theWire` in `tests/smoke.js`).
+
+- **Every request has a time limit**, from going out to its body arriving: 2 min for the
+  player's lane, 1 min for the background, 15 s for a model lookup. The fetch is raced
+  as well as aborted, so it gives up on time even with no `AbortController`. With no
+  limit, one stalled reply left the dialogue on "thinking…" until a reload, and two
+  stalled chatter calls silenced the village for the rest of the session.
+- **Two lanes.** The player's lane is their villager's reply and whatever is done to it
+  while they read it: gloss, furigana, a minted item, the trade check, and checking a key.
+  Everything else is background, which goes out at most three at a time and never while
+  a player call is on the wire. Before, every background call went out the moment it was
+  asked for (five at once in a busy village) and shared a thin line with the player's.
+  Fetch gets the lane as a `priority` hint.
+- **A background call that waited 45 s to go out is dropped unsent.** Every caller
+  already fails closed, and by then it answers a question nobody is asking.
+- **Only a call that got no answer at all is retried**, once, and only in the player's
+  lane. A reply cut off partway may already have been paid for, so it says the
+  connection dropped instead. Either way the player's typed line goes back in the box.
+- **Lookups are kept for a day** (`lg-lookups` in localStorage), never a failed one. The
+  price cap is read from the reference model's own `/endpoints` listing (a few KB), not
+  the 1 MB model list, which is fetched now only for a model with no listing of its own.
+  On every load the first calls had gone out with no schema and no price cap until the
+  megabyte arrived.
 
 ## Trade and the till
 
@@ -420,11 +449,33 @@ everything at every level. The README has the table.
 - **The ground layer scrolls.** When the camera leaves it, the painted layer is slid onto
   a spare canvas and only the newly exposed strip is painted, clipped, from two tiles
   further out (`scrollGroundLayer` in `js/game.js`). Full repaints every 96 px were the
-  walking stutter, worst in the forest. A snow-depth change (every ~0.6 s while it
-  snows) repaints one band a frame over six frames. Anything the layer draws must depend
-  only on `refreshGroundLayer`'s keys, or a strip will disagree with what's beside it.
+  walking stutter, worst in the forest. A snow-depth step repaints one band a frame over
+  six frames. Steps are 1/100 of full depth (`SNOW_STEPS` in `js/world.js`): every ~2.3 s
+  in snow, ~0.6 s in a blizzard. At 1/400, a blizzard or thaw repainted a band on nearly
+  every frame. Anything the layer draws must depend only on `refreshGroundLayer`'s keys,
+  or a strip will disagree with what's beside it.
+- **The dark is painted straight onto the screen, not through a layer** (`paintLit` in
+  `js/sky.js`). The hour's dim and the weather's wash are one colour and alpha, one
+  fill. A light cuts a pixel-aligned box out of that fill (even-odd), and a lone glow
+  repaints its box with a radial gradient from clear to the same colour. Only boxes where
+  glows overlap use a small layer. The full-screen layer cost ~11 ms a night frame at a
+  quarter CPU speed in software, and ~5 ms painted this way. A quarter-size layer
+  scaled up was worse (~18 ms): a smoothed upscale is the costliest thing a software
+  canvas does.
+- **Fog wisps are stamped unscaled**, from one sprite per eighth of their size range, at
+  whole device pixels. One sprite scaled per wisp cost ~14 ms a frame at a quarter CPU
+  speed, and the stamps ~3 ms.
+- **Behind a panel or a conversation, the frame rate is capped** (`frameCap` in
+  `js/game.js`): 15 fps behind any panel (settings, help, noticeboard, oven, dice) or the
+  key screen, and 30 behind the dialogue, with the simulation stepped in ≤50 ms pieces
+  to catch up. On a slow CPU the frame loop took the whole main thread, and keys typed
+  into the dialogue waited behind it (p90 ~65 ms → ~35 ms). An adaptive half rate in the village was tried and dropped:
+  near 45 fps it flip-flopped, and below 30 there was nothing to gain.
 - **Profile in Firefox, not just Chrome.** The user plays in Firefox (Floorp before
-  2026-10), whose software canvas rasterises on the call. Chrome hid a 45–70 ms snowy repaint that Firefox felt. The
+  2026-10), whose software canvas rasterises on the call. Chrome hid a 45–70 ms snowy repaint that Firefox felt.
+  For an old PC in Chrome, launch with `--disable-gpu --disable-accelerated-2d-canvas`
+  and throttle the CPU 4–6× over CDP (`Emulation.setCPUThrottlingRate`). The raster
+  then shows as "Commit" in a trace, which is where the frame's time goes. The
   vignette is a CSS gradient over the canvas: filled into it every frame it cost Firefox
   ~5 ms at 1900×1350.
 - **Keep the console light.** A Floorp profile showed the game's frames stalling for

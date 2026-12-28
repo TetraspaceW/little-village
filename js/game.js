@@ -972,7 +972,7 @@ LG.game = (function () {
   let bandNext = 0, bandsOwed = 0;
   function refreshGroundLayer(room) {
     const c = roundedCam();
-    const snow = Math.round((LG.time && typeof LG.time.snow === 'number' ? LG.time.snow : 0) * 400);
+    const snow = Math.round((LG.time && typeof LG.time.snow === 'number' ? LG.time.snow : 0) * W.SNOW_STEPS);
     const night = LG.time.isNight();
     const roomX = room ? room.x : -1, roomY = room ? room.y : -1;
     // Centred on the camera again, on whole device pixels like roundedCam(),
@@ -1070,11 +1070,39 @@ LG.game = (function () {
     LG.touch.draw(ctx);
   }
 
+  /* Behind a panel the village is dimmed out and drawn at PANEL_FPS, and
+     behind a conversation, where it's still in view above the card but
+     what matters is the typing, at TALK_FPS: either way the browser gets
+     back time for the page itself. On a CPU throttled to a sixth (software
+     canvas), a clear day behind the conversation went from ~45 frames a
+     second with the main thread flat out to 30 with a tenth of it free.
+     Out in the village every frame the screen shows is drawn, as fast as
+     the machine can manage: a cap there was tried, dropping to a steady
+     30 below 45, but a machine hovering about 45 flipped between the
+     two, and one slower than 30 gained nothing. */
+  const PANEL_FPS = 15, TALK_FPS = 30;
+  function frameCap() {
+    if (P.gated || panelOpen()) return PANEL_FPS;
+    if (LG.dialogue.isOpen()) return TALK_FPS;
+    return 0;
+  }
+
   function loop(t) {
-    const dt = Math.min(0.05, (t - last) / 1000 || 0);
+    const cap = frameCap();
+    // Not this frame: a capped frame waits for three-quarters of its interval,
+    // so a 60 Hz screen draws every other one at 30, and a faster one comes close.
+    if (cap && last && t - last < 750 / cap) { requestAnimationFrame(loop); return; }
+    // Up to a tenth of a second is caught up on, in steps of no more than
+    // a twentieth, so a capped frame, or a machine managing fifteen, doesn't
+    // put the village in slow motion (it used to stop at a twentieth).
+    let dt = Math.min(0.1, (t - last) / 1000 || 0);
     last = t;
-    LG.sky.step(dt, vw, vh);
-    update(dt);
+    do {
+      const step = Math.min(0.05, dt);
+      LG.sky.step(step, vw, vh);
+      update(step);
+      dt -= step;
+    } while (dt > 1e-6);
     draw();
     requestAnimationFrame(loop);
   }
@@ -1095,6 +1123,8 @@ LG.game = (function () {
            // one turn of the world by hand, for poking at it from the console
            // (and for tests, which cannot rely on requestAnimationFrame)
            _debugTick: dt => update(dt || 1 / 60),
+           // How many frames a second the village is held to now, or 0 for every one (see frameCap()).
+           _frameCap: () => frameCap(),
            // Re-runs the viewport measurement, for a test environment
            // with no real keyboard to open and no browser to fire a resize event.
            _debugViewport: () => { readInsets(); measureViewport(); },

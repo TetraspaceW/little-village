@@ -503,9 +503,11 @@ section('the woods and the fog are stamped, not drawn');
   LG.time.setWeather('fog', 999);
   for (let i = 0; i < 60; i++) LG.sky.step(1 / 60, 900, 640);
   const fogDrawn = curves(() => LG.sky.draw(ctx2d, 900, 640, null));
+  const fogSprites = curves(() => LG.sky.draw(ctx2d, 900, 640, null, 2));   // renders the sprites, once
   const fogStamped = curves(() => LG.sky.draw(ctx2d, 900, 640, null, 2));
   ok(fogDrawn >= 20, 'fog is a screenful of big ellipses (' + fogDrawn + ')');
-  ok(fogStamped <= 1, 'and one sprite once it has a pixel ratio (' + fogStamped + ')');
+  ok(fogSprites <= 9, 'a sprite per step of size, at most nine (' + fogSprites + ')');
+  ok(fogStamped === 0, 'and stamped from them once it has a pixel ratio (' + fogStamped + ' curves)');
   console.log('   fog: ' + fogDrawn + ' ellipses a frame, ' + fogStamped + ' when stamped');
 
   LG.time.setWeather('blizzard', 999);
@@ -2228,7 +2230,9 @@ async function villagersTalking() {
   await roomForTheComposer();
   escapeCloses();
   whatYouCanSee();
+  framePacing();
   await mintedGoods();
+  await theWire();
 
   console.log('\n' + (failures ? failures + ' of ' + checks + ' CHECKS FAILED'
                                : 'SMOKE TEST PASSED (' + checks + ' checks)'));
@@ -2285,6 +2289,19 @@ async function namesUnknownUntilTold() {
      'and the panel already open updates mid-conversation, without being reopened');
   ok(LG.actors.displayName(npc) === npc.def.name, 'from here on the game uses their name');
   ok(LG.actors.nameOrEmoji(npc) === npc.def.name, 'in every language, not only English');
+  LG.dialogue.close();
+
+  // A reply that never arrives leaves what was typed in the box, to send again.
+  LG.llm.speak = async () => { throw new Error('No answer from the API in 120 seconds.'); };
+  LG.dialogue.open(npc);
+  const box = sandbox.document.getElementById('dlgInput');
+  box.value = '';
+  await LG.dialogue.send('Сколько стоит хлеб?');
+  ok(box.value === 'Сколько стоит хлеб?', 'a line that got no answer is put back in the box (got ' + JSON.stringify(box.value) + ')');
+  ok(/No answer/.test(sandbox.document.getElementById('dlgStatus').textContent || '') ||
+     /No answer/.test(sandbox.document.getElementById('dlgStatus').innerHTML || ''),
+     'and the conversation says why');
+  box.value = '';
   LG.dialogue.close();
 
   // It survives a save and comes back, the same as anything else about them.
@@ -2966,3 +2983,173 @@ async function mintedGoods() {
 }
 
 beliefsRevised().then(villagersTalking);
+
+/* ------------------------------------------------------------- the wire
+   On a slow or flaky connection no call waits for ever, the player's own
+   line goes out ahead of the village's chatter, a background call that
+   waited too long to go out is never sent, and what the model lookups
+   found is kept for the next load (see "the wire" in llm.js). Its own
+   sandbox, with the wire's limits cut to milliseconds. */
+async function theWire() {
+  section('on a slow connection nothing waits for ever, and the player goes first');
+  const fresh = st => {
+    const sb = makeSandbox(st || {});
+    for (const f of files) vm.runInContext(fs.readFileSync(path.join(ROOT, f), 'utf8'), sb, { filename: f });
+    sb.LG.llm.audit = false;
+    return sb;
+  };
+  const tick = ms => new Promise(r => setTimeout(r, ms || 0));
+  const sb = fresh(), L = sb.LG.llm;
+  Object.assign(L._wire, { playerMs: 150, backgroundMs: 100, lookupMs: 50, staleMs: 120, retryMs: 5 });
+  const or = { apiKey: 'k', model: 'deepseek/deepseek-v4.1-flash' };
+  const lookup = () => ({ ok: true, json: async () => ({ data: { endpoints: [] } }) });
+  const answer = content => ({ ok: true, status: 200, json: async () => ({
+    choices: [{ message: { content: content }, finish_reason: 'stop' }] }) });
+  const speak = () => L.speak(or, 'You are Mira.', [{ role: 'user', content: 'hi' }], null, { who: 'Mira' });
+  const chat = who => L.converse(or, { me: { name: who, job: 'the baker' }, them: { name: 'Olo', job: 'the fisher' },
+                                       langName: 'Russian' });
+  const isPlayer = init => JSON.parse(init.body).messages[0].content === 'You are Mira.';
+
+  // A request that never answers.
+  sb.fetch = async (url, init) => (!init || !init.body) ? lookup() : new Promise(() => {});
+  let err = null, t0 = Date.now();
+  try { await speak(); } catch (e) { err = e; }
+  ok(err && /No answer from the API/.test(err.message) && Date.now() - t0 < 2000,
+     'a reply that never comes is given up on, and says why' + (err ? ' (' + err.message + ')' : ''));
+  t0 = Date.now();
+  ok(await chat('Petra') === null && Date.now() - t0 < 2000,
+     'and a line between villagers that never comes fails closed, rather than holding its place for good');
+
+  // The lanes.
+  const out = [];                        // requests on the wire: { player, priority, done }
+  let mostBackground = 0;
+  sb.fetch = (url, init) => {
+    if (!init || !init.body) return Promise.resolve(lookup());
+    return new Promise(resolve => {
+      const r = { player: isPlayer(init), priority: init.priority };
+      r.done = () => { out.splice(out.indexOf(r), 1); resolve(answer(r.player ? '{"say": "Da."}' : '{"say": "Da.", "translation": "Yes."}')); };
+      out.push(r);
+      mostBackground = Math.max(mostBackground, out.filter(x => !x.player).length);
+    });
+  };
+  Object.assign(L._wire, { playerMs: 5000, backgroundMs: 5000, staleMs: 5000 });
+  const chats = ['A', 'B', 'C', 'D', 'E'].map(chat);
+  await tick(20);
+  ok(out.length === 3 && out.every(r => !r.player), 'five background calls asked for, three go out at once (' + out.length + ')');
+  ok(out.every(r => r.priority === 'low'), 'and fetch is told they are low priority');
+  const reply = speak();
+  await tick(20);
+  const mine = out.find(r => r.player);
+  ok(!!mine && mine.priority === 'high', 'the player\'s line goes out at once, ahead of the queue, at high priority');
+  out.filter(r => !r.player)[0].done();
+  await tick(20);
+  ok(out.filter(r => !r.player).length === 2, 'while it is out, no background call takes the freed place');
+  mine.done();
+  ok((await reply).say === 'Da.', 'and its answer comes back');
+  await tick(20);
+  ok(out.filter(r => !r.player).length === 3, 'once it is back, the queue moves again');
+  while (out.length) { out[0].done(); await tick(5); }
+  const said = await Promise.all(chats);
+  ok(said.every(x => x && x.say === 'Da.') && mostBackground === 3,
+     'every background call is answered in the end, never more than three at a time (' + mostBackground + ')');
+
+  // A background call that waits too long is dropped, unsent.
+  Object.assign(L._wire, { playerMs: 400, staleMs: 80 });
+  const sent = [];
+  sb.fetch = (url, init) => {
+    if (!init || !init.body) return Promise.resolve(lookup());
+    sent.push(isPlayer(init) ? 'player' : 'background');
+    return new Promise(() => {});
+  };
+  const stuck = speak().catch(e => e);
+  await tick(10);
+  t0 = Date.now();
+  const late = await chat('Petra');
+  ok(late === null && Date.now() - t0 < 300 && sent.join() === 'player',
+     'a background call that waited behind a stalled reply too long is dropped without being sent (' + sent.join() + ')');
+  ok(/No answer/.test((await stuck).message), 'and the stalled reply gives up on its own time');
+
+  // A dropped connection: the player's line goes again once; a background call doesn't.
+  Object.assign(L._wire, { playerMs: 5000, backgroundMs: 5000, staleMs: 5000 });
+  let tries = 0;
+  sb.fetch = async (url, init) => {
+    if (!init || !init.body) return lookup();
+    tries++;
+    if (tries === 1) throw new TypeError('Failed to fetch');
+    return answer('{"say": "Da."}');
+  };
+  const again = await speak();
+  ok(again && again.say === 'Da.' && tries === 2, 'a reply that could not connect is asked again once, and arrives (' + tries + ' tries)');
+  tries = 0;
+  sb.fetch = async (url, init) => {
+    if (!init || !init.body) return lookup();
+    tries++;
+    throw new TypeError('Failed to fetch');
+  };
+  err = null;
+  try { await speak(); } catch (e) { err = e; }
+  ok(tries === 2 && err && /Could not reach the API/.test(err.message),
+     'twice without an answer, it says it could not reach the API (' + tries + ' tries)');
+  tries = 0;
+  ok(await chat('Petra') === null && tries === 1, 'a background call is not asked again (' + tries + ')');
+  tries = 0;
+  sb.fetch = async (url, init) => {
+    if (!init || !init.body) return lookup();
+    tries++;
+    return { ok: true, status: 200, json: async () => { throw new TypeError('network error'); } };
+  };
+  err = null;
+  try { await speak(); } catch (e) { err = e; }
+  ok(tries === 1 && err && /dropped before the answer arrived/.test(err.message),
+     'an answer cut off partway is not asked for again, since it may already be paid for (' + tries + (err ? ', ' + err.message : '') + ')');
+
+  section('what the model lookups found is kept for the next load');
+  const store = {}, gets = [];
+  const listing = { ok: true, json: async () => ({ data: { endpoints: [
+    { supported_parameters: ['structured_outputs'], pricing: { prompt: '0.0000001', completion: '0.0000004' } }] } }) };
+  let first = fresh(store);
+  first.fetch = async (url, init) => {
+    if (init && init.body) throw new Error('no calls here');
+    gets.push(url);
+    return listing;
+  };
+  await first.LG.llm.probe(or);
+  ok(gets.length > 0 && gets.every(u => /\/endpoints$/.test(u)),
+     'a lookup reads each model\'s own listing, never the whole model list (' + gets.length + ' lookups)');
+  ok(first.LG.llm.schemaOK(or), 'and finds the model takes a schema');
+  gets.length = 0;
+  const second = fresh(store);
+  second.fetch = async (url, init) => { gets.push(url); return listing; };
+  ok(second.LG.llm.schemaOK(or), 'reloaded, it knows that before asking anything');
+  await second.LG.llm.probe(or);
+  ok(gets.length === 0, 'and asks nothing (' + gets.length + ' lookups)');
+  const kept = JSON.parse(store['lg-lookups']);
+  Object.keys(kept.schema).concat(Object.keys(kept.price)).forEach(k => {
+    (kept.schema[k] || kept.price[k]).at -= 25 * 60 * 60 * 1000;
+  });
+  store['lg-lookups'] = JSON.stringify(kept);
+  const third = fresh(store);
+  third.fetch = async (url, init) => { gets.push(url); return listing; };
+  await third.LG.llm.probe(or);
+  ok(gets.length > 0, 'a day later, it looks again');
+  const failStore = {};
+  const offline = fresh(failStore);
+  offline.fetch = async () => { throw new TypeError('Failed to fetch'); };
+  await offline.LG.llm.probe(or);
+  const keptOff = failStore['lg-lookups'] ? JSON.parse(failStore['lg-lookups']) : { schema: {}, price: {} };
+  ok(!Object.keys(keptOff.schema).length && !Object.keys(keptOff.price).length,
+     'a lookup that failed is not kept, so the next load tries again');
+}
+
+/* The village behind a conversation or a panel is drawn at less than the
+   full rate, so the page keeps up with the typing (see frameCap() in game.js). */
+function framePacing() {
+  section('behind a conversation or a panel the village is drawn less often');
+  const cap = LG.game._frameCap;
+  LG.game._debugOpenTheDoor();
+  ok(cap() === 0, 'out in the village nothing holds a frame back');
+  LG.dialogue.open(LG.village.npcs[0]);
+  ok(cap() === 30, 'behind a conversation it is drawn at thirty frames a second');
+  LG.dialogue.close();
+  ok(cap() === 0, 'and at the full rate again once it is over');
+}

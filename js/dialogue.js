@@ -550,6 +550,8 @@ LG.dialogue = (function () {
                                  { who: npc.def.name, cachePrefixes: [built.core, built.stable], session: 'npc-' + npc.id });
     } catch (err) {
       say('⚠ ' + err.message, 'error');
+      // On a connection that dropped, what they typed is back in the box to send again.
+      if (here() && text && !prompt && !el.dlgInput.value) el.dlgInput.value = text;
       busy = false; el.dlgSend.disabled = false;
       return;
     }

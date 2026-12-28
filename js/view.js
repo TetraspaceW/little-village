@@ -13,7 +13,9 @@ LG.view = (function () {
 
   /* How much of `knows`/`memory`/`folk` each caller gets; 0 is all. The
      player-facing prompt gets every fact, since it may cite any by tag; the
-     helper calls make one small decision and get a trimmed list. */
+     helper calls make one small decision and get a trimmed list.
+     `knows` limits the errand only. Gossip is never cut: which of it to
+     bring up is the villager's choice. */
   const TRIM = {
     all:    { knows: 0, memory: 0,  folk: 0 },
     player: { knows: 0, memory: 12, folk: 0 },
@@ -81,10 +83,17 @@ LG.view = (function () {
         const f = p.facts[id];
         if (!f) return null;
         const src = when[id] || {};
-        return { id: id, text: ownVoice(n, mine[id] || f.text), plain: f.text,
+        return { id: id, text: mine[id] || (f.own && f.own[n.def.id]) || ownVoice(n, f.text),
+                 plain: f.text, gossip: LG.chain.isGossip(f),
                  revised: !!mine[id], at: src.at || null, from: src.from || null };
       })
       .filter(Boolean);
+  }
+
+  // The errand up to `max`, and all the gossip.
+  function someKnown(n, max) {
+    const all = knows(n);
+    return firstOf(all.filter(f => !f.gossip), max).concat(all.filter(f => f.gossip));
   }
 
   // Who they can see, and where, so "Sanna has the cards" can be acted on.
@@ -149,7 +158,7 @@ LG.view = (function () {
       id: d.id, name: d.name, job: d.job, persona: d.persona,
       // Their errand's goal until their trade is done, then their ordinary work (r.settled).
       goal: (n.tradeDone && r.settled) ? r.settled : (r.goal || ''),
-      knows: firstOf(knows(n), t.knows),
+      knows: someKnown(n, t.knows),
       memory: lastOf(n.memory || [], t.memory),
       here: where(n),
       when: LG.time.describe(),

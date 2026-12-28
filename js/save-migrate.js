@@ -64,7 +64,8 @@ LG.saveMigrate = (function () {
     const parts = [plan.seed, plan.level, plan.prize, plan.terminal.item, plan.terminal.placeId];
     plan.links.forEach(lk => parts.push(lk.npcId + '>' + lk.wants + ':' + lk.wantsCount +
                                         '>' + lk.gives + ':' + lk.givesCount));
-    Object.keys(plan.facts).forEach(id => parts.push(id + '=' + plan.facts[id].text));
+    // Ties came after these saves, and are laid over the same errand.
+    Object.keys(plan.facts).filter(id => plan.facts[id].type !== 'tie').forEach(id => parts.push(id + '=' + plan.facts[id].text));
     let h = 2166136261;
     const s = parts.join('|');
     for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }

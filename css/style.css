@@ -147,6 +147,7 @@ body:not(.touch) .touch-only{display:none}
 #invBox{top:14px;right:14px;min-width:170px}
 #notebook{max-height:230px;overflow-y:auto}
 #notebook .q{font-size:13px;padding:3px 0;color:#4a3b2a;line-height:1.35}
+#notebook .nb-head{margin-top:7px;padding-top:6px;border-top:1px dashed #cbb994;font-size:12px;font-weight:600;color:#7a6850}
 #notebook .heard{display:block}
 #notebook .gloss{
   display:block;font-size:11.5px;color:#8a7355;margin:1px 0 0 9px;

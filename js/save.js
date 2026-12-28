@@ -141,6 +141,7 @@ LG.save = (function () {
       minted: LG.mint.saved(),
       // no `done`: whether a lead is spent is read off the world, not stored
       notes: st.notes.map(n => ({ id: n.id, text: n.text, ruby: n.ruby || null })),
+      gossip: st.gossip.map(n => ({ id: n.id, text: n.text, ruby: n.ruby || null })),
       deeds: st.deeds.slice(),
       board: (st.board || []).map(b => ({ npcId: b.npcId, name: b.name, text: b.text,
                                           translation: b.translation || '', roman: b.roman || '',
@@ -204,9 +205,11 @@ LG.save = (function () {
     });
     // One note per fact, first one kept, as `learn` guarantees in play; a file can say otherwise.
     const noted = new Set();
-    st.notes = (data.notes || [])
+    const heard = list => (list || [])
       .filter(n => V.plan.facts[n.id] && !noted.has(n.id) && noted.add(n.id))
       .map(n => ({ id: n.id, text: n.text, ruby: n.ruby || null }));
+    st.notes = heard(data.notes);
+    st.gossip = heard(data.gossip);    // absent from older saves
     st.deeds = (data.deeds || []).slice();
     st.board = (data.board || []).map(b => ({
       npcId: b.npcId, name: b.name, text: b.text,

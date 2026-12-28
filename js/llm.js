@@ -50,54 +50,173 @@ LG.llm = (function () {
     };
   }
 
+  /* ------------------------------------------------------------ the wire
+
+     On a slow or flaky connection, three things went wrong. A request
+     that stalled never came back: the dialogue sat on "thinking…" until
+     the page was reloaded, and two stalled chatter calls stopped the
+     village talking for the rest of the session. Every background call
+     (chatter, where to go, what was taken away from a chat, notices)
+     went out the moment it was asked for, so the player's own line
+     shared a thin connection with however many of them were in flight.
+     And a connection that dropped for a moment cost the player the turn.
+
+     So every request has a time limit, from when it goes out to when its
+     body has arrived (WIRE). Calls go in one of two lanes. The
+     player's lane is their villager's reply and whatever is done to it
+     while they read it: a gloss, furigana, the item a sale invents, a
+     trade check, and checking a key on Save. Everything else is the
+     background. Background calls go out a few at a time, none starts
+     while a call in the player's lane is on the wire, and one that has
+     waited too long to go out is dropped unsent: every caller already
+     fails closed, and on a connection that slow it would be answering a
+     question nobody is asking any more. A call in the player's lane that
+     couldn't connect at all is tried once more. Fetch is
+     told which lane, as a priority hint, where the browser takes one. */
+  const PLAYER_LANE = { villager: 1, gloss: 1, furigana: 1, mint: 1, trade: 1, validate: 1 };
+  const WIRE = {
+    playerMs: 120000,       // a call in the player's lane, out and back
+    backgroundMs: 60000,    // a background call, out and back
+    lookupMs: 15000,        // a model's listing (a call only waits on one the probe hasn't started)
+    parallel: 3,            // background calls on the wire at once
+    staleMs: 45000,         // how long a background call may wait to go out
+    retryMs: 1500,          // before a player's call that got no answer goes again
+  };
+  let playerOut = 0, backgroundOut = 0;
+  const backgroundQueue = [];
+
+  function pump() {
+    const now = Date.now();
+    for (let i = backgroundQueue.length - 1; i >= 0; i--)
+      if (now - backgroundQueue[i].at >= WIRE.staleMs) backgroundQueue.splice(i, 1)[0].drop();
+    while (!playerOut && backgroundOut < WIRE.parallel && backgroundQueue.length)
+      backgroundQueue.shift().go();
+  }
+
+  /* Runs `call` (which makes the request) in its lane, once there is room. */
+  function inLane(player, call) {
+    if (player) {
+      playerOut++;
+      return call().finally(() => { playerOut--; pump(); });
+    }
+    return new Promise((resolve, reject) => {
+      backgroundQueue.push({
+        at: Date.now(),
+        go: () => {
+          backgroundOut++;
+          call().then(resolve, reject).finally(() => { backgroundOut--; pump(); });
+        },
+        drop: () => reject(new Error("Dropped: it waited too long for the connection to go out.")),
+      });
+      setTimeout(pump, WIRE.staleMs + 50);    // so it's dropped on time, even if nothing else moves
+      pump();
+    });
+  }
+
+  function timedOut(ms) {
+    return new Error("No answer from the API in " + Math.round(ms / 1000) +
+                     " seconds. The connection may be slow or down — try again.");
+  }
+
+  /* fetch, given `ms` from the request going out to its body being read
+     by `read`. Raced as well as aborted, so it gives up on time even
+     where there's no AbortController to cut the connection. A request
+     that got no answer at all is thrown marked `noAnswer`, and one whose
+     answer was cut off partway `cutOff`: only the first can be sent again
+     without perhaps being paid for twice. */
+  async function within(ms, url, init, read) {
+    const ctl = typeof AbortController === "function" ? new AbortController() : null;
+    let timer = null, late = false;
+    const limit = new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        late = true;
+        reject(timedOut(ms));                 // first, so the race ends with this and not the abort
+        if (ctl) ctl.abort();
+      }, ms);
+    });
+    const marked = (e, how) => {
+      if (late) return timedOut(ms);
+      const err = e && typeof e === "object" ? e : new Error(String(e));
+      err[how] = true;
+      return err;
+    };
+    try {
+      let res;
+      try {
+        res = await Promise.race([fetch(url, Object.assign({}, init, ctl ? { signal: ctl.signal } : {})), limit]);
+      } catch (e) {
+        throw marked(e, "noAnswer");
+      }
+      try {
+        return await Promise.race([read(res), limit]);
+      } catch (e) {
+        // a TypeError here is the body's stream failing; read's own refusals are plain Errors
+        throw late ? timedOut(ms) : e && e.name === "TypeError" ? marked(e, "cutOff") : e;
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   /* Wraps transport/HTTP failures into player-readable error messages. The
      most common failure is opening the page via file://, which sends
-     `Origin: null` and fails the API's CORS check. */
-  async function post(url, headers, body) {
-    let res;
-    try {
-      res = await fetch(url, {
-        method: "POST",
-        headers,
-        body: JSON.stringify(body),
-      });
-    } catch (e) {
+     `Origin: null` and fails the API's CORS check. `kind` is the call's
+     (see `tag` in audited), which decides its lane. */
+  function post(url, headers, body, kind) {
+    const player = !!PLAYER_LANE[kind];
+    const ms = player ? WIRE.playerMs : WIRE.backgroundMs;
+    const init = {
+      method: "POST",
+      headers,
+      body: JSON.stringify(body),
+      priority: player ? "high" : "low",
+    };
+    const attempt = (retries) => within(ms, url, init, async (res) => {
+      if (res.status === 401 || res.status === 403) {
+        throw new Error(
+          "That key was rejected (" +
+            res.status +
+            "). Check it is correct and still active.",
+        );
+      }
+      if (res.status === 404) {
+        throw withStatus(
+          new Error(
+            'The model "' +
+              (body.model || "?") +
+              '" was not found on OpenRouter, ' +
+              "or your key has no access to it.",
+          ),
+          404,
+        );
+      }
+      if (res.status === 429)
+        throw new Error("Rate limited. Wait a moment and try again.");
+      if (!res.ok) {
+        let detail = "";
+        try {
+          detail = (await res.text()).slice(0, 240);
+        } catch (e) {}
+        throw withStatus(
+          new Error("API error " + res.status + (detail ? ": " + detail : "")),
+          res.status,
+        );
+      }
+      return res.json();
+    }).catch((e) => {
+      if (!e.noAnswer && !e.cutOff) throw e;          // an answer, with a message of its own
+      if (e.noAnswer && retries > 0)
+        return new Promise((r) => setTimeout(r, WIRE.retryMs)).then(() => attempt(retries - 1));
       throw new Error(
-        "Could not reach the API. If you opened this page as a file, " +
-          "serve it over http instead (see the README) — browsers block API calls from file:// pages.",
+        e.cutOff
+          ? "The connection dropped before the answer arrived. Try again."
+          : typeof location !== "undefined" && location.protocol === "file:"
+            ? "Could not reach the API. If you opened this page as a file, " +
+                "serve it over http instead (see the README) — browsers block API calls from file:// pages."
+            : "Could not reach the API. Check the connection and try again.",
       );
-    }
-    if (res.status === 401 || res.status === 403) {
-      throw new Error(
-        "That key was rejected (" +
-          res.status +
-          "). Check it is correct and still active.",
-      );
-    }
-    if (res.status === 404) {
-      throw withStatus(
-        new Error(
-          'The model "' +
-            (body.model || "?") +
-            '" was not found on OpenRouter, ' +
-            "or your key has no access to it.",
-        ),
-        404,
-      );
-    }
-    if (res.status === 429)
-      throw new Error("Rate limited. Wait a moment and try again.");
-    if (!res.ok) {
-      let detail = "";
-      try {
-        detail = (await res.text()).slice(0, 240);
-      } catch (e) {}
-      throw withStatus(
-        new Error("API error " + res.status + (detail ? ": " + detail : "")),
-        res.status,
-      );
-    }
-    return res.json();
+    });
+    return inLane(player, () => attempt(player ? 1 : 0));
   }
 
   /* Tags an error with the HTTP status that caused it, so providerCall
@@ -152,25 +271,25 @@ LG.llm = (function () {
   const APP_URL = "https://github.com/TetraspaceW/little-village";
   const APP_TITLE = "Little Village (Beta)";
 
-  async function orPost(cfg, url, body) {
+  async function orPost(cfg, url, body, kind) {
     const headers = {
       "content-type": "application/json",
       authorization: "Bearer " + cfg.apiKey,
       "HTTP-Referer": APP_URL,
       "X-Title": APP_TITLE,
     };
-    const data = await post(url, headers, body);
+    const data = await post(url, headers, body, kind);
     if (data.error) throw new Error(data.error.message || "OpenRouter error");
     return data;
   }
 
-  function chatPost(cfg, body) {
-    return orPost(cfg, "https://openrouter.ai/api/v1/chat/completions", body);
+  function chatPost(cfg, body, kind) {
+    return orPost(cfg, "https://openrouter.ai/api/v1/chat/completions", body, kind);
   }
 
   // The decisions endpoint, not chat completions -- see DECISION_MODEL above.
-  function decisionPost(cfg, body) {
-    return orPost(cfg, DECISIONS_URL, body);
+  function decisionPost(cfg, body, kind) {
+    return orPost(cfg, DECISIONS_URL, body, kind);
   }
 
   /* ------------------------------------------------------- can it take a schema
@@ -203,12 +322,37 @@ LG.llm = (function () {
      be looked up; a call that then finds none recovers on its own (see
      providerCall). */
   const SCHEMA_OK = {};
-  let orModels = null; // OpenRouter's model list, fetched once and shared with the price lookup below
+  let orModels = null; // OpenRouter's model list (~1 MB), fetched only when a model has no listing of its own
 
-  async function getJSON(url, headers) {
-    const res = await fetch(url, { headers: headers || {} });
-    if (!res.ok) throw new Error("HTTP " + res.status);
-    return res.json();
+  /* What the lookups found, kept in this browser for a day, so a reload
+     doesn't ask again. On a slow connection the first calls of every
+     session went out with no schema and no price cap until the answers
+     came, and the price cap was read off the whole model list (a megabyte,
+     ~90 KB compressed) on every load. Only answers are kept, never a
+     failed lookup, which is tried again next session. */
+  const LOOKUP_KEY = "lg-lookups", LOOKUP_KEEP_MS = 24 * 60 * 60 * 1000;
+  const kept = (function () {
+    const out = { schema: {}, price: {} };
+    try {
+      const o = JSON.parse(localStorage.getItem(LOOKUP_KEY) || "null") || {};
+      ["schema", "price"].forEach((t) => Object.keys(o[t] || {}).forEach((k) => {
+        const e = o[t][k];
+        if (e && typeof e.at === "number" && Date.now() - e.at < LOOKUP_KEEP_MS) out[t][k] = e;
+      }));
+    } catch (e) { /* nothing kept, or no storage: look everything up */ }
+    return out;
+  })();
+  function keep(table, key, v) {
+    kept[table][key] = { v: v, at: Date.now() };
+    try { localStorage.setItem(LOOKUP_KEY, JSON.stringify(kept)); } catch (e) { /* a session's worth, then */ }
+  }
+  Object.keys(kept.schema).forEach((m) => { SCHEMA_OK[m] = kept.schema[m].v; });
+
+  function getJSON(url, headers) {
+    return within(WIRE.lookupMs, url, { headers: headers || {}, priority: "low" }, (res) => {
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      return res.json();
+    });
   }
 
   /* Synchronous check so the send path never blocks on it. Unresolved/unknown reads as false. */
@@ -241,6 +385,7 @@ LG.llm = (function () {
           completion: Number((e.pricing || {}).completion) * 1e6,
         }))
         .filter((p) => isFinite(p.prompt) && isFinite(p.completion));
+      keep("schema", model, SCHEMA_OK[model]);
       return SCHEMA_OK[model];
     } catch (e) {
       /* no per-provider listing (a router like openrouter/auto has none);
@@ -251,6 +396,7 @@ LG.llm = (function () {
       const d = await orModels;
       const m = (d.data || []).find((x) => x.id === model);
       SCHEMA_OK[model] = !!m && takes(m);
+      keep("schema", model, SCHEMA_OK[model]);
     } catch (e) {
       orModels = null; // don't cache a failed fetch -- allow retrying later
     }
@@ -298,26 +444,32 @@ LG.llm = (function () {
     fast: "anthropic/claude-haiku-4.5",
   };
   const maxPriceCache = {}; // 'big' | 'fast' -> {prompt, completion} in $/M tokens, or null
+  Object.keys(kept.price).forEach((k) => { maxPriceCache[k] = kept.price[k].v; });
 
+  /* Read from the reference model's own per-provider listing (a few KB),
+     not the whole model list. Its providers are priced alike; where they
+     aren't, the cheapest is the reference model's price. */
   async function maxPriceFor(kind) {
     if (kind in maxPriceCache) return maxPriceCache[kind];
     maxPriceCache[kind] = null; // cached as null until resolved; never blocks a call either way
     try {
-      if (!orModels)
-        orModels = getJSON("https://openrouter.ai/api/v1/models");
-      const d = await orModels;
-      const m = (d.data || []).find((x) => x.id === PRICE_REF[kind]);
-      const p = m && m.pricing;
+      const d = await getJSON(
+        "https://openrouter.ai/api/v1/models/" + PRICE_REF[kind] + "/endpoints",
+      );
       // OpenRouter lists pricing per token; max_price wants dollars per
       // million, the unit it displays prices in everywhere else.
-      if (p && p.prompt != null && p.completion != null) {
-        maxPriceCache[kind] = {
-          prompt: Number(p.prompt) * 1e6,
-          completion: Number(p.completion) * 1e6,
-        };
+      const prices = ((d.data && d.data.endpoints) || [])
+        .map((e) => e.pricing || {})
+        .filter((p) => p.prompt != null && p.completion != null)
+        .map((p) => ({ prompt: Number(p.prompt) * 1e6, completion: Number(p.completion) * 1e6 }))
+        .filter((p) => isFinite(p.prompt) && isFinite(p.completion))
+        .sort((x, y) => x.prompt + x.completion - (y.prompt + y.completion));
+      if (prices.length) {
+        maxPriceCache[kind] = prices[0];
+        keep("price", kind, prices[0]);
       }
     } catch (e) {
-      orModels = null; // don't cache a failed fetch -- allow retrying later
+      /* no cap this session: see send */
     }
     return maxPriceCache[kind];
   }
@@ -556,7 +708,7 @@ LG.llm = (function () {
     else if (cfg.fast) body.reasoning = { max_tokens: FAST_REASONING_TOKENS };
     /* Nitro routing with a price cap -- see the comment on maxPriceFor
        above. If no cap could be resolved (lookup failed, or the
-       reference model isn't in OpenRouter's list), no `sort` is sent
+       reference model has no listing), no `sort` is sent
        either -- falls back to OpenRouter's normal price-aware default
        rather than optimizing for throughput with no price ceiling. */
     const price = await maxPriceFor(cfg.fast ? "fast" : "big");
@@ -571,7 +723,7 @@ LG.llm = (function () {
         json_schema: { name: "reply", strict: true, schema: schema },
       };
     }
-    const data = await chatPost(cfg, body);
+    const data = await chatPost(cfg, body, o.kind);
     const choice = (data.choices || [])[0] || {};
     const m = choice.message || {};
     /* Reasoning models return their trace in a separate field, previously
@@ -608,7 +760,7 @@ LG.llm = (function () {
         { role: "system", content: "Reply with one word." },
         { role: "user", content: "Say OK." },
       ],
-    });
+    }, "validate");
     return true;
   }
 
@@ -976,7 +1128,7 @@ LG.llm = (function () {
     ];
     try {
       const raw = await audited(lcfg, null, msg, async () => {
-        const data = await decisionPost(lcfg, body);
+        const data = await decisionPost(lcfg, body, tag && tag.kind);
         const u = data.usage;
         return {
           text: JSON.stringify(data),
@@ -1590,6 +1742,8 @@ LG.llm = (function () {
     validate,
     probe,
     schemaOK,
+    // the wire's limits, for the tests to shorten (see WIRE)
+    _wire: WIRE,
     revise,
     parseJSON,
     repairJSON,

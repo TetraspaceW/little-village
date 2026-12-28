@@ -91,21 +91,28 @@ LG.sky = (function () {
     return true;
   }
 
-  /* One wisp sprite per kind, at the largest size a wisp is drawn, rebuilt
-     when the pixel ratio changes. Null with no canvas to draw it on, and
-     the wisps are drawn live. */
-  const WISP = { fog: 260, haze: 260 };
+  /* Wisp sprites, one per kind and step of size (nine steps across the
+     range), each drawn at the size it's stamped at, rebuilt when the pixel
+     ratio changes. A wisp keeps its size for as long as it drifts, so the
+     steps never show. They used to be one sprite per kind, scaled down to
+     each wisp's size with smoothing on, and at a quarter of the CPU (software
+     canvas) the scaling cost ~14 ms a frame for 26 wisps, against ~3 ms
+     stamped at size on whole device pixels. Null with no canvas to draw
+     on, and the wisps are drawn live. */
+  const WISP_STEPS = 8;
+  const wispSize = s => ({ rx: 120 + s * 140, ry: 26 + s * 26 });   // s in 0-1, the particle's own
   let wisps = {}, wispDpr = 0;
-  function wisp(kind, dpr) {
+  function wisp(kind, step, dpr) {
     const d = dpr || 0;
     if (!d) return null;
     if (d !== wispDpr) { wisps = {}; wispDpr = d; }
-    if (kind in wisps) return wisps[kind];
+    const key = kind + step;
+    if (key in wisps) return wisps[key];
     let made = null;
-    const rx = WISP[kind], ry = 52;
+    const { rx, ry } = wispSize(step / WISP_STEPS);
     const canvas = document.createElement('canvas');
-    canvas.width = Math.round(rx * 2 * d);
-    canvas.height = Math.round(ry * 2 * d);
+    canvas.width = Math.ceil(rx * 2 * d);
+    canvas.height = Math.ceil(ry * 2 * d);
     const g = canvas.getContext && canvas.getContext('2d');
     if (g && typeof g.ellipse === 'function') {
       g.setTransform(d, 0, 0, d, 0, 0);
@@ -113,9 +120,9 @@ LG.sky = (function () {
       g.beginPath();
       g.ellipse(rx, ry, rx, ry, 0, 0, Math.PI * 2);
       g.fill();
-      made = canvas;
+      made = { canvas, rx, ry, w: canvas.width / d, h: canvas.height / d };
     }
-    wisps[kind] = made;
+    wisps[key] = made;
     return made;
   }
 
@@ -143,51 +150,132 @@ LG.sky = (function () {
     return made;
   }
 
-  /* The dark — the heavy-weather dim and the time-of-day wash — painted
-     onto `g`. Kept apart from the particles so that a light can take it
-     away without taking the rain with it. */
-  function paintDark(g, vw, vh, info, light) {
-    const s = LG.time.season();
-    // Darkening overlay for heavy weather only — see `dim` in time.js.
-    // Off (0) by default.
+  /* The dark — the heavy-weather dim and the time-of-day wash — as the one
+     colour and strength they come to laid one over the other, or null when
+     there's none. One fill instead of two, and a light can be cut out of
+     it as a gradient of that colour (see paintLit). Kept apart from the
+     particles so that a light can take it away without taking the rain
+     with it. */
+  function hexRGB(h) {
+    const n = parseInt(String(h).replace('#', ''), 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+  function darkTone(info, light) {
+    let r = 0, g = 0, b = 0, a = 0;            // premultiplied, as it would sit in a layer
+    // Darkening overlay for heavy weather only — see `dim` in time.js. Off (0) by default.
     if (info.dim) {
-      g.globalAlpha = info.dim;
-      g.fillStyle = info.whiteout ? '#dce8f4' : (s.tone || '#5d6472');
-      g.fillRect(0, 0, vw, vh);
-      g.globalAlpha = 1;
+      const c = hexRGB(info.whiteout ? '#dce8f4' : (LG.time.season().tone || '#5d6472'));
+      r = c[0] * info.dim; g = c[1] * info.dim; b = c[2] * info.dim; a = info.dim;
     }
     // Time-of-day color wash
     if (light.alpha > 0.005) {
-      g.fillStyle = 'rgba(' + light.rgb.join(',') + ',' + light.alpha.toFixed(3) + ')';
-      g.fillRect(0, 0, vw, vh);
+      const t = light.alpha, c = light.rgb;
+      r = c[0] * t + r * (1 - t); g = c[1] * t + g * (1 - t); b = c[2] * t + b * (1 - t);
+      a = t + a * (1 - t);
     }
+    if (a <= 0) return null;
+    return { rgb: Math.round(r / a) + ',' + Math.round(g / a) + ',' + Math.round(b / a), a: a };
+  }
+  const rgba = (tone, a) => 'rgba(' + tone.rgb + ',' + a.toFixed(3) + ')';
+
+  function paintDark(g, vw, vh, info, light) {
+    const tone = darkTone(info, light);
+    if (!tone) return;
+    g.fillStyle = rgba(tone, tone.a);
+    g.fillRect(0, 0, vw, vh);
   }
 
   /* A light: one the traveller is carrying (see LG.pockets.glow), or a
-     street lamp (LG.world.lamps). It is not a glow painted on top: the dark is drawn on a layer of its own, and the
-     light cuts it away, so inside `r` the village is in its own colours,
-     exactly as by day, with no tint at all. Only the last stretch fades
-     back into the night, eased so there's no visible ring. How much it
-     cuts follows how dark it is: a lantern does nothing at noon, and at
+     street lamp (LG.world.lamps). It is not a glow painted on top: the
+     light takes the dark away, so inside `r` the village is in its own
+     colours, exactly as by day, with no tint at all. Only the last stretch
+     fades back into the night, eased so there's no visible ring. How much
+     it cuts follows how dark it is: a lantern does nothing at noon, and at
      dusk it doesn't scrub out the sunset either. */
   const CLEAR = 0.6;               // the part of the radius with no dark left in it at all
-  let darkLayer = null;
   function darkness(light, info) {
     const night = Math.min(1, Math.max(0, (light.alpha - 0.25) / 0.2));
     return Math.max(night, Math.min(1, (info.dim || 0) / 0.3));
   }
+  /* How much of the dark a light leaves, as gradient stops from its middle
+     out: none of it (bar 1 - k) to CLEAR, then smoothstepped back to all. */
+  function lightStops(grad, k, colour) {
+    grad.addColorStop(0, colour(1 - k));
+    grad.addColorStop(CLEAR, colour(1 - k));
+    for (let i = 1; i <= 6; i++) {
+      const t = i / 6, e = 1 - t * t * (3 - 2 * t);
+      grad.addColorStop(CLEAR + (1 - CLEAR) * t, colour(1 - k * e));
+    }
+  }
   function cutLight(g, glow, k) {
     const grad = g.createRadialGradient(glow.x, glow.y, 0, glow.x, glow.y, glow.r);
-    grad.addColorStop(0, 'rgba(0,0,0,' + k + ')');
-    grad.addColorStop(CLEAR, 'rgba(0,0,0,' + k + ')');
-    for (let i = 1; i <= 6; i++) {        // smoothstep from fully cut to not cut at all
-      const t = i / 6, e = 1 - t * t * (3 - 2 * t);
-      grad.addColorStop(CLEAR + (1 - CLEAR) * t, 'rgba(0,0,0,' + (k * e).toFixed(3) + ')');
-    }
+    lightStops(grad, k, left => 'rgba(0,0,0,' + (1 - left).toFixed(3) + ')');
     g.globalCompositeOperation = 'destination-out';
     g.fillStyle = grad;
     g.beginPath(); g.arc(glow.x, glow.y, glow.r, 0, Math.PI * 2); g.fill();
     g.globalCompositeOperation = 'source-over';
+  }
+
+  /* The dark with lights in it. It used to be drawn whole on a layer of
+     its own and the lights cut out of it, but that was three full-screen
+     passes (clear, wash, copy) on every frame of every night with a light
+     on screen: ~11 ms a frame on a CPU throttled to a quarter speed, with
+     a software canvas, where it's ~5 ms painted as below. Now the dark is
+     filled straight on, round a box about each light; a light on its own
+     fills its box with the dark as a radial gradient, which comes to the
+     same as cutting it out; and only lights whose boxes overlap, where each
+     takes its share of what dark the other left, still go through a layer,
+     the size of their box. Boxes are on whole device pixels, so the fill
+     round them and the fill in them meet without a seam. */
+  const lightLayers = [];
+  function paintLit(ctx, vw, vh, info, light, lit, k, dpr) {
+    const tone = darkTone(info, light);
+    if (!tone) return;
+    const d = dpr || 1;
+    const lo = v => Math.floor(v * d) / d, hi = v => Math.ceil(v * d) / d;
+    let boxes = lit.map(o => ({
+      x0: Math.max(0, lo(o.x - o.r)), y0: Math.max(0, lo(o.y - o.r)),
+      x1: Math.min(vw, hi(o.x + o.r)), y1: Math.min(vh, hi(o.y + o.r)), glows: [o]
+    })).filter(b => b.x1 > b.x0 && b.y1 > b.y0);
+    // Overlapping boxes merge until none overlap.
+    for (let merged = true; merged;) {
+      merged = false;
+      for (let i = 0; i < boxes.length && !merged; i++) for (let j = i + 1; j < boxes.length; j++) {
+        const a = boxes[i], b = boxes[j];
+        if (a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1) {
+          boxes[i] = { x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1),
+                       y1: Math.max(a.y1, b.y1), glows: a.glows.concat(b.glows) };
+          boxes.splice(j, 1); merged = true; break;
+        }
+      }
+    }
+    ctx.fillStyle = rgba(tone, tone.a);
+    ctx.beginPath();
+    ctx.rect(0, 0, vw, vh);
+    boxes.forEach(b => ctx.rect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0));
+    ctx.fill('evenodd');
+    boxes.forEach((b, i) => {
+      const w = b.x1 - b.x0, h = b.y1 - b.y0;
+      if (b.glows.length === 1) {
+        const o = b.glows[0];
+        const grad = ctx.createRadialGradient(o.x, o.y, 0, o.x, o.y, o.r);
+        lightStops(grad, k, left => rgba(tone, tone.a * left));
+        ctx.fillStyle = grad;
+        ctx.fillRect(b.x0, b.y0, w, h);
+        return;
+      }
+      const layer = lightLayers[i] || (lightLayers[i] = document.createElement('canvas'));
+      const pw = Math.round(w * d), ph = Math.round(h * d);
+      if (layer.width !== pw || layer.height !== ph) { layer.width = pw; layer.height = ph; }
+      const g = layer.getContext && layer.getContext('2d');
+      if (!g) return;
+      g.setTransform(d, 0, 0, d, -b.x0 * d, -b.y0 * d);
+      g.clearRect(b.x0, b.y0, w, h);
+      g.fillStyle = rgba(tone, tone.a);
+      g.fillRect(b.x0, b.y0, w, h);
+      b.glows.forEach(o => cutLight(g, o, k));
+      ctx.drawImage(layer, b.x0, b.y0, w, h);
+    });
   }
 
   /* `glows` is a list of { x, y, r } in screen pixels, maybe empty. Where
@@ -197,19 +285,9 @@ LG.sky = (function () {
     const light = daylight(LG.time.frac);
     const lit = (glows || []).filter(o => o.r > 0 && o.x > -o.r && o.y > -o.r && o.x < vw + o.r && o.y < vh + o.r);
     const k = lit.length ? darkness(light, info) : 0;
-    if (k > 0.01 && typeof document !== 'undefined') {
-      const d = dpr || 1, w = Math.ceil(vw * d), h = Math.ceil(vh * d);
-      if (!darkLayer) darkLayer = document.createElement('canvas');
-      if (darkLayer.width !== w || darkLayer.height !== h) { darkLayer.width = w; darkLayer.height = h; }
-      const g = darkLayer.getContext && darkLayer.getContext('2d');
-      if (g && typeof g.createRadialGradient === 'function') {
-        g.setTransform(d, 0, 0, d, 0, 0);
-        g.clearRect(0, 0, vw, vh);
-        paintDark(g, vw, vh, info, light);
-        lit.forEach(o => cutLight(g, o, k));
-        ctx.drawImage(darkLayer, 0, 0, vw, vh);
-      } else paintDark(ctx, vw, vh, info, light);
-    } else paintDark(ctx, vw, vh, info, light);
+    if (k > 0.01 && typeof document !== 'undefined' && typeof ctx.createRadialGradient === 'function')
+      paintLit(ctx, vw, vh, info, light, lit, k, dpr);
+    else paintDark(ctx, vw, vh, info, light);
 
     // draw active particles
     const clipped = (kind === 'rain' || kind === 'snow' || kind === 'sand')
@@ -235,23 +313,16 @@ LG.sky = (function () {
     } else if (kind === 'fog' || kind === 'haze') {
       /* ~26 large filled ellipses a frame, the load that smeared trees in
          Firefox (see the disc sprites in world.js), so they're stamped from
-         a sprite drawn at the largest size and only ever scaled down, with
-         smoothing on for it (the canvas has it off for crisp tiles). */
-      const w = wisp(kind, dpr);
+         sprites (see wisp) at whole device pixels, like the flakes. */
       ctx.globalAlpha = kind === 'fog' ? 0.10 : 0.05;
-      if (w) {
-        const smooth = ctx.imageSmoothingEnabled;
-        ctx.imageSmoothingEnabled = true;
-        for (const p of parts) {
-          const rx = 120 + p.s * 140, ry = 26 + p.s * 26;
-          ctx.drawImage(w, p.x - rx, p.y - ry, rx * 2, ry * 2);
-        }
-        ctx.imageSmoothingEnabled = smooth;
-      } else {
-        ctx.fillStyle = kind === 'fog' ? '#e8eef3' : '#f0e6cf';
-        for (const p of parts) {
+      ctx.fillStyle = kind === 'fog' ? '#e8eef3' : '#f0e6cf';
+      for (const p of parts) {
+        const w = wisp(kind, Math.round(p.s * WISP_STEPS), dpr);
+        if (w) ctx.drawImage(w.canvas, Math.round((p.x - w.rx) * dpr) / dpr, Math.round((p.y - w.ry) * dpr) / dpr, w.w, w.h);
+        else {
+          const { rx, ry } = wispSize(p.s);
           ctx.beginPath();
-          ctx.ellipse(p.x, p.y, 120 + p.s * 140, 26 + p.s * 26, 0, 0, Math.PI * 2);
+          ctx.ellipse(p.x, p.y, rx, ry, 0, 0, Math.PI * 2);
           ctx.fill();
         }
       }

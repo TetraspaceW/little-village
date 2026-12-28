@@ -539,8 +539,17 @@ LG.world = (function () {
      Any per-tile shape — a blob, a rounded square — prints the tile grid
      back onto a half-melted snowfield as polka dots and lattice lines. */
   let lying = 0;                              // current snow depth, re-read from LG.time each frame
+  /* Depth is drawn in whole steps of 1/SNOW_STEPS, and game.js repaints the
+     ground layer when it moves a step. At 400 steps a blizzard or a summer
+     thaw moved one every few frames, and the layer was repainting a band on
+     nearly every frame for as long as it lasted, ~14 ms a frame on a CPU
+     throttled to a quarter speed. A step of 1/100 moves the snowline by a
+     few hundred pixels of a screen. Reading the step rather than the live
+     depth, every strip and band painted between two steps agrees. */
+  const SNOW_STEPS = 100;
   function readSnow() {
-    lying = (LG.time && typeof LG.time.snow === 'number') ? LG.time.snow : 0;
+    const d = (LG.time && typeof LG.time.snow === 'number') ? LG.time.snow : 0;
+    lying = Math.round(d * SNOW_STEPS) / SNOW_STEPS;
   }
   /* Smooth value noise so snow depth varies over stretches of the map
      rather than randomly per-tile — independent per-tile randomness
@@ -1479,7 +1488,7 @@ LG.world = (function () {
         drawFountainLive(ctx, p);
   }
 
-  return { TILE, W, H, T, build, get, isSolid, isWalkable, nearestOpen, pathTo,
+  return { TILE, W, H, T, SNOW_STEPS, build, get, isSolid, isWalkable, nearestOpen, pathTo,
            buildingAt, buildingUnder, roofRects, buildingByLabel, inRect, nearRect, ovens, lamps,
            iced: iceOnWater,
            drawGround, drawBuildings, drawSigns, drawAnimated, buildings,
